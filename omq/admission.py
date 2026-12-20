@@ -81,7 +81,7 @@ def _blocked(job, live, policy):
         return "Waiting for prerequisites", dependencies
     if job.get("measurement") and policy.get("competing_pids"):
         return "Waiting for an uncontested measurement", []
-    if not job["window"] and not job["parent"]:
+    if not job.get("manual_override") and not job["parent"]:
         if policy.get("paused") or policy.get("human_active"):
             return "paused", []
         if policy.get("free_ram_gb", MAX_INT) < policy.get("ram_floor_gb", 0):
@@ -102,7 +102,7 @@ def _nested(job, active, live):
 
 def _victims(roots, live):
     parents = {j["parent"] for j in live.values()}
-    return [j["ticket"] for j in roots if j.get("restartable") and not j["window"]
+    return [j["ticket"] for j in roots if j.get("restartable") and not j.get("manual", False)
             and j["state"] == "running" and j["ticket"] not in parents]
 
 
@@ -115,7 +115,7 @@ def _reserved(previous, roots, total):
 
 
 def _oversize(job, total):
-    if not fits(cost(job), total) and not job["window"]:
+    if not fits(cost(job), total) and not job.get("manual_override"):
         i = next(i for i, n in enumerate(cost(job)) if n > total[i])
         return f"Needs {cost(job)[i]} {BUDGET_NAMES[i]}. Queue limit {total[i]}", []
 
@@ -133,7 +133,7 @@ def _reason(job, roots, spare, total, earlier):
     for previous in earlier:
         if _interferes(job, previous, roots, total):
             return "Earlier reservation", [previous["ticket"]]
-    if not fits(cost(job), spare) and not job["window"]:
+    if not fits(cost(job), spare) and not job.get("manual_override"):
         return "Waiting for available resources", [j["ticket"] for j in roots]
 
 
@@ -156,7 +156,7 @@ def choose(active, waiting, policy, now):
     reasons = {}
     ready = _candidates(live, waiting, active, policy, reasons)
     spare = limit(roots, policy)
-    ready.sort(key=lambda j: (not bool(j["parent"]), not j["window"], rank(j, policy["mode"], now, spare)))
+    ready.sort(key=lambda j: (not bool(j["parent"]), not j.get("manual", False), rank(j, policy["mode"], now, spare)))
     earlier = []
     for job in ready:
         reason = None if job["parent"] else _reason(job, roots, spare, policy["budget"], earlier)

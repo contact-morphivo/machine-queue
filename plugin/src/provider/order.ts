@@ -6,8 +6,8 @@ import { python } from './service.ts'
 
 // Only a local, explicitly configured project supplies the executable module. The HTTP
 // response contributes numeric observations and the job class, never paths or commands.
-function request({ ticket, priority, since, cores, mem_gb, gpu_slots, exclusive, class: kind, window }: Job) {
-  return { ticket, priority, since, cores, mem_gb, gpu_slots, exclusive, class: kind, window }
+function request({ ticket, priority, since, cores, mem_gb, gpu_slots, exclusive, class: kind, manual }: Job) {
+  return { ticket, priority, since, cores, mem_gb, gpu_slots, exclusive, class: kind, manual }
 }
 
 type Input = { sample: number; cores: number; waiting: ReturnType<typeof request>[] }

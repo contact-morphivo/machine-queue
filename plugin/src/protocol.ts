@@ -65,6 +65,7 @@ export type Job = Interval & {
   profile?: string
   type_labels?: { en: string; pl?: string }
   human_prompt?: { en: string; pl?: string }
+  manual?: boolean
   can_end_manual?: boolean
   window?: boolean
   run_label?: string
@@ -330,7 +331,7 @@ export function current(snapshot: Snapshot, change: Stamp, job?: Job) {
 
 export function manualTarget(snapshot: Snapshot, ticket: number) {
   const job = snapshot.jobs.running.find(row => row.ticket === ticket)
-  if (!job?.alive || job.can_end_manual !== true || !(job.window || job.human_prompt)) return
+  if (!job?.alive || job.can_end_manual !== true || job.manual !== true) return
   if (job.state && job.state !== 'running' || job.retry_state === 'waiting') return
   if ([ticket, job.pid, job.since].every(n => Number.isSafeInteger(n) && n > 0)) return job
 }

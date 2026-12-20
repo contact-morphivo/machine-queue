@@ -36,6 +36,12 @@ class CommandLine(TestCase):
         self.assertEqual((body["name"], body["description"], body["argv"]),
                          ("Check totals", "Compare two reports.", ["compare"]))
 
+    def test_window_and_invitation_are_distinct_options(self):
+        for name, other in (("window", "manual"), ("manual", "window")):
+            body = submit_body(self.args("run", "--" + name, "--", "open"), {})
+            self.assertTrue(body[name])
+            self.assertNotIn(other, body)
+
     def test_submit_frozen_argv_and_environment(self):
         opts = self.args("run", "--estimate", "34", "--env", "MY_VALUE", "--after", "1",
                          "--exclusive", "--gpu", "--mem", "5", "--review", "Look?", "--impact", "Gate",

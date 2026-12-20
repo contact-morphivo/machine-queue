@@ -121,9 +121,23 @@ class Policy(TestCase):
     def test_human_prompt_is_explicit(self):
         self.types["manual"] = dict(access="window", human_prompt={"en":"Please inspect"})
         validate(self.config)
-        row,_ = self.submit(request(type="manual"))
-        self.assertEqual(row["human_prompt"]["en"],"Please inspect")
-        self.assertTrue(row["exclusive"] and row["window"])
+        automatic, _ = self.submit(request(type="manual"))
+        self.assertFalse(automatic["manual"])
+        self.assertNotIn("human_prompt", automatic)
+        self.assertTrue(automatic["window"] and automatic["exclusive"])
+        row, _ = self.submit(request(type="manual", manual=True))
+        self.assertEqual(row["human_prompt"]["en"], "Please inspect")
+        self.assertTrue(row["exclusive"] and row["window"] and row["manual"])
+        for flag in ("window", "manual"):
+            with self.assertRaises(Fault):
+                self.submit(request(**{flag: 1}))
+        visible, _ = self.submit(request(window=True))
+        self.assertTrue(visible["window"])
+        self.assertFalse(visible["exclusive"] or visible["manual"])
+        manual, _ = self.submit(request(manual=True))
+        self.assertFalse(manual["window"])
+        self.assertTrue(manual["manual"] and manual["exclusive"])
+        self.assertFalse(manual["restartable"])
 
     def test_only_running_manual_jobs_can_be_ended_from_a_card(self):
         permit(actor("panel"), "end-manual")
@@ -132,10 +146,11 @@ class Policy(TestCase):
                 permit(actor(role), command)
         row = job(1, pid=42, state="running", label="Manual [window]", review={"question": "OK?"})
         self.assertFalse(can_end_manual(row))
-        self.assertTrue(can_end_manual(dict(row, human_prompt={"en": "Check the output"})))
-        self.assertTrue(can_end_manual(dict(row, window=True)))
+        self.assertFalse(can_end_manual(dict(row, human_prompt={"en": "Check the output"})))
+        self.assertFalse(can_end_manual(dict(row, window=True)))
+        self.assertTrue(can_end_manual(dict(row, manual=True)))
         for state in ("waiting", "granted", "fencing", "uncertain", "cancelled"):
-            self.assertFalse(can_end_manual(dict(row, state=state, window=True)))
+            self.assertFalse(can_end_manual(dict(row, state=state, manual=True)))
 
     def test_policy_rejects_unknown_fields_and_impossible_host_limits_before_accepting_work(self):
         for invalid in [dict(human_processes="app"), dict(measurement_conflicts=[None]), dict(keep_logs=-1),

@@ -14,6 +14,7 @@ test('a raised hand follows each host across tabs and stale reads without turnin
   let rows = [peer, local]
   const update = panel(doc, async () => rows, () => assert.fail(), () => assert.fail(), undefined, 'pl')
   peer.waitWarning = { enabled: true, minutes: 10 }
+  peer.snapshot!.jobs.waiting[0].manual = true
   peer.snapshot!.jobs.waiting[0].human_prompt = { en: 'Later' }
   await update()
   const left = get('#machines button:first-child .hand')
@@ -30,7 +31,7 @@ test('a raised hand follows each host across tabs and stale reads without turnin
   assert.match(get('#machines button').title, /Czeka na mnie.*1/)
   assert.ok(!get('#machines button .warnings').hidden)
   assert.ok(get('#machines button .errors').hidden)
-  peer.snapshot!.jobs.running[0].window = true
+  peer.snapshot!.jobs.running[0].manual = true
   local.snapshot!.reviews = [question]
   await update()
   assert.ok(!left.hidden && !right.hidden)

@@ -166,15 +166,21 @@ Set `cwd` and the executable to real, trusted absolute paths on the host.
   the resolved type, command and version. Names and labels have no scheduling power.
 - Resource fields `cores`, `mem_gb` and `gpu_slots` are minima. The default allows
   upward overrides within capacity. Supply `overrides: []` to lock all three.
-  `--exclusive` can strengthen isolation. Window and preempting jobs require an
-  operator. An exclusive measurement cannot opt into preemption as a victim.
+  `--exclusive` can strengthen isolation. The legacy `access: "window"` policy
+  retains its exclusive reservation and requires an operator, as do preempting types.
+  An exclusive measurement cannot opt into preemption as a victim.
 - Set `offscreen: true` for types sharing the optional machine `offscreen_limit`.
   `human_processes` and `measurement_conflicts` are optional arrays of exact process
   names, matched case-insensitively outside supervised jobs. A configured human
   process blocks new ordinary roots. Contaminated measurements record conflicting
   PIDs and repeat up to `attempts` total. Unconfirmed outcomes never retry by guess.
-- A manual window retains exclusivity while open. A job that only needs an answer
-  can use `--review "Question" --impact "Effect"`. It waits without a grant. Answer
+- Use `omq run --window` to describe a visible application. Only `--manual` invites
+  a person to act. Combine both flags for a hands-on test with a visible window.
+  The corresponding submission and MCP fields are `window` and `manual`, both booleans.
+  Manual jobs run exclusively and cannot be restarted by preemption. The optional
+  type prompt supplies text only for manual jobs. Only an operator's explicit manual
+  request under the foreground policy may bypass a pause or the personal reserve.
+- A job that only needs an answer can use `--review "Question" --impact "Effect"`. It waits without a grant. Answer
   in the worker conversation. Only then should the worker confirm the matching
   revision with `omq answered ID --question-revision N`. The panel cannot grant consent.
 - Optional host settings include `reserve_gb`, `long_exclusive_seconds` and

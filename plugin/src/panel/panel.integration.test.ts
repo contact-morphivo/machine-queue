@@ -114,6 +114,7 @@ test('two servers must both support strict priority before a bulk edit can reach
 test('a ticketed review on one host never marks an equal ticket on another or submits a reply', async ctx => {
   const { local, peer, orca, doc, get, click } = await twoServers(ctx)
   const pending = peer.state.jobs.waiting[0]
+  pending.manual = true
   pending.human_prompt = { en: 'Check the totals' }
   const open = panel(doc, () => orca.read(), orca.priority, orca.progress, orca.focus, 'en', orca.control)
   await open()

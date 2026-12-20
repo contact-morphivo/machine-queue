@@ -11,7 +11,7 @@ function setup(ctx: TestContext, save: Save = () => assert.fail('Unexpected writ
   const host = machine()
   const state = host.snapshot!
   const job = state.jobs.running[0]
-  Object.assign(job, { window: true, can_end_manual: true, version: 4 })
+  Object.assign(job, { manual: true, can_end_manual: true, version: 4 })
   Object.assign(state.status, { mode: 'priority', instance: 'service' })
   const draw = machineView(doc, () => assert.fail(), () => assert.fail())
   let refreshed = 0

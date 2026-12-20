@@ -75,6 +75,19 @@ class MachineTools(TestCase):
         self.assertIn("estimate", self.tool("submit", args)["content"][0]["text"])
         self.assertFalse(self.tool("snapshot")["structuredContent"]["jobs"]["waiting"])
 
+    def test_agent_marks_human_participation_independently_of_a_window(self):
+        spec = dict(self.host, recipe="test", name="Run report", estimate=60, priority=1,
+                    description="Inspect the totals.", window=True)
+        for manual in (False, True):
+            body = dict(spec, key=str(manual), manual=manual)
+            result = self.tool("submit", body)["structuredContent"]
+            self.assertEqual(result["manual"], manual)
+            self.assertEqual(result["exclusive"], manual)
+            self.assertTrue(result["window"])
+            self.assertFalse(result["manual_override"])
+        schema = next(t for t in self.send("tools/list")["result"]["tools"] if t["name"] == "queue_submit")
+        self.assertIn("person", schema["inputSchema"]["properties"]["manual"]["description"])
+
     def test_agent_can_submit_revise_and_reset_uncertainty_with_an_owned_recipe(self):
         tools = {item["name"]: item for item in self.send("tools/list")["result"]["tools"]}
         for name in ("queue_submit", "queue_set_estimate"):

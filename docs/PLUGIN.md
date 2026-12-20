@@ -187,8 +187,10 @@ worktree. The original source files are left untouched.
   A raised hand beside a machine name indicates requests that need you now,
   even on another tab. Hover for the count on that machine. If the machine
   is offline, the tooltip identifies the last known state.
-  It also shows running manual tests and jobs whose project requests human
-  attention. A question can block a waiting job before it starts. Only
+  It also shows jobs explicitly submitted for a person (`manual: true`) once
+  they start. A visible window or type prompt alone does not trigger a hand
+  icon, a notification or a stop button. Older providers without the flag
+  can still submit independent questions. A question can block a job before it starts. Only
   questions explicitly attached to a ticket appear beside a job. Upcoming
   checks stay out of the badge count until the job starts or a question arrives.
   The inbox identifies the affected machine and any reported blockers.

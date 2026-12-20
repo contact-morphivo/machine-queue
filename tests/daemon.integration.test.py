@@ -307,7 +307,7 @@ class Machine(unittest.TestCase):
         private_write(path, policy)
         self.boot()
         listener, command = self.barrier()
-        self.run_cli("run", "--detach", "--type", "inspect", "--", *command)
+        self.run_cli("run", "--detach", "--type", "inspect", "--manual", "--", *command)
         with listener.accept()[0]:
             self.run_cli("run", "--detach", "--", *PYTHON, "-c", "print('resumed')")
             self.assertEqual(self.panel()["jobs"]["waiting"][0]["ticket"], 2)

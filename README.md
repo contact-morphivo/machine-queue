@@ -137,8 +137,9 @@ estimates. The hourly bars above it count the rest of the machine's work too.
 </p>
 
 A question awaiting approval can sit in the queue without claiming resources.
-A manual test already on screen has different needs. It can keep exclusive use
-of the machine while I inspect it. The project specifies which behavior applies.
+When an agent needs me to try a running application, it explicitly requests a
+manual test with `--manual`. The queue reserves the machine until the test ends.
+An automated replay can display a window without sending me a notification.
 An agent going silent does not count as my approval.
 
 When a provider loses contact, the last observation is read-only. Reconnecting

@@ -8,7 +8,7 @@ import time
 def request(factory, item, skew):
     # Rebase the remote timestamp onto this process's clock, preserving the submitted age.
     return factory(ticket=item["ticket"], parent=0, cores=item["cores"], mem=item["mem_gb"],
-                   gpu=item["gpu_slots"], exclusive=item["exclusive"], window=item.get("window") is True,
+                   gpu=item["gpu_slots"], exclusive=item["exclusive"], manual=item.get("manual") is True,
                    held=0, pid=0, since=item["since"] + skew, kind=item["class"], label="",
                    priority=item["priority"])
 

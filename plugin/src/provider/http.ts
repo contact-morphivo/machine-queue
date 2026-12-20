@@ -22,11 +22,6 @@ const validJob = (job: Job) => positive(job.ticket) && validDetails(job) && type
   (job.estimate_seconds == null || positive(job.estimate_seconds)) &&
   (job.history_seconds == null || positive(job.history_seconds))
 
-function fromService(job: Job) {
-  // Older services exposed the built-in manual window as a class only.
-  return annotate(!job.project_id && job.class === 'window' && job.window === undefined ? { ...job, window: true } : job)
-}
-
 function validateSnapshot(data: Snapshot) {
   if (!data?.status || !Number.isFinite(data.status.sampled_at) ||
       !data.jobs?.running?.every(validJob) || !data.jobs.waiting?.every(validJob) ||
@@ -39,7 +34,7 @@ function validateSnapshot(data: Snapshot) {
 export function snapshot(data: Snapshot): Snapshot {
   validateSnapshot(data)
   const { status, jobs, problems, graph: { edges, cycles } } = data
-  const annotated = status.instance ? jobs : { running: jobs.running.map(fromService), waiting: jobs.waiting.map(fromService) }
+  const annotated = status.instance ? jobs : { running: jobs.running.map(annotate), waiting: jobs.waiting.map(annotate) }
   const { history, reviews, projected } = data
   const links = edges.map(edge => edge.kind === 'logical' ? { ...edge, kind: 'logiczna' } : edge)
   return { status, jobs: annotated, problems, graph: { edges: links, cycles }, ...(history && { history }),

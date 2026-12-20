@@ -73,10 +73,11 @@ owner leaves the question visibly unresolved. History shows
 the durable outcome, wait and runtime, original and last estimate, recorded owner
 and attempt count. An unconfirmed disappearance cannot produce a success record.
 
-Some human interactions require a running process. A manual test keeps its
-grant and has an explicit prompt, owner, blocking scope and affected tickets.
-For example, a shared interactive renderer holds a GPU slot and excludes
-isolated timing work. A personal foreground window can suspend new admissions.
+Some human interactions require a running process. A submitter sets `manual`
+to invite a person. The service gives this job exclusive access and reports its
+owner and affected tickets. A visible window, interactive console or localized
+prompt alone never implies a human is needed. A manual job under an authorized
+foreground policy may use the operator's reserved capacity.
 Expose both kinds of request in one inbox across hosts and label the difference.
 Closing a conversation cannot release resources. Release follows confirmation
 that the supervised workload has exited, including its descendants.

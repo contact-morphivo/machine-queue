@@ -43,12 +43,13 @@ class WavesTest(unittest.TestCase):
         policy = {"Job": SimpleNamespace, "decision": lambda *_: ("-", "external wait")}
         self.assertIsNone(self.module["groups"](policy, self.data, 1000))
 
-    def test_only_the_explicit_window_field_can_promote_a_task(self):
+    def test_only_the_explicit_manual_field_can_promote_a_task(self):
         project = ticket(7)
         project["class"] = "window"
         request = self.module["request"]
-        self.assertFalse(request(SimpleNamespace, project, 0).window)
-        self.assertTrue(request(SimpleNamespace, dict(ticket(8), window=True), 0).window)
+        self.assertFalse(request(SimpleNamespace, project, 0).manual)
+        self.assertFalse(request(SimpleNamespace, dict(ticket(8), window=True), 0).manual)
+        self.assertTrue(request(SimpleNamespace, dict(ticket(9), manual=True), 0).manual)
 
     def test_adapter_loads_only_the_configured_module(self):
         policy = {"Job": SimpleNamespace, "decision": lambda *_: ("-", "")}

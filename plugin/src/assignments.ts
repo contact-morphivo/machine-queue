@@ -21,7 +21,7 @@ export function assignments(machine: Machine, job: Job) {
 }
 
 function impact(state: Snapshot, job: Job, planned: boolean) {
-  const dedicated = job.window || job.exclusive
+  const dedicated = job.exclusive
   if (planned) return t(dedicated ? 'willHoldAll' : 'willHoldExclusive')
   const affected = state.jobs.waiting.filter(j => j.alive && j.waits_for.includes(job.ticket))
   const text = t(dedicated ? 'holdsAll' : 'holdsExclusive')
@@ -33,7 +33,7 @@ export function humanStep(state: Snapshot, job: Job, running: boolean) {
   if (!job.alive || job.state === 'fencing' || job.state === 'uncertain') return
   const review = state.reviews?.find(item => item.ticket === job.ticket)
   if (review) return { planned: false, explicit: true, question: review.question, impact: review.impact }
-  if (!job.window && !job.human_prompt) return
+  if (job.manual !== true) return
   const planned = !running || job.state === 'granted' || job.retry_state === 'waiting'
   const question = job.human_prompt?.[lang()] || job.human_prompt?.en || t(planned ? 'manualLater' : 'manualTest')
   return { planned, explicit: false, question, impact: impact(state, job, planned) }

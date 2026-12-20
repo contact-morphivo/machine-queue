@@ -29,6 +29,10 @@ test('describes the host budget, the manual blocker and who last changed a setti
   assert.match(reason('all CPU reserved for the user'), /user/)
   const edge = { from: 14, to: 13, kind: 'order', reason: 'Okno testu ręcznego wstrzymuje kolejkę' }
   assert.match(edgeReason(edge, sample()), /manual test/)
+  edge.reason = 'Zadanie ręczne wstrzymuje kolejkę'
+  assert.match(edgeReason(edge, sample()), /manual job/)
+  edge.reason = 'Pierwszeństwo zadania ręcznego'
+  assert.match(edgeReason(edge, sample()), /manual job takes precedence/)
   setLanguage('pl')
 })
 

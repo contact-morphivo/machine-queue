@@ -438,6 +438,8 @@ export const exclusiveMessage = 'Pomiar lub inne zadanie wymaga wyłączności'
 const descriptions: Record<string, string> = {
   'Rodzic czeka na zakończenie dziecka': 'The parent is waiting for its child job',
   [exclusiveMessage]: 'A job requires exclusive access',
+  'Pierwszeństwo zadania ręcznego': 'The manual job takes precedence',
+  'Zadanie ręczne wstrzymuje kolejkę': 'A manual job has paused this queue',
   'Pierwszeństwo okna użytkownika': 'The user window takes precedence',
   'Okno testu ręcznego wstrzymuje kolejkę': 'A manual test window has paused this queue',
   'Dokończenie zadania rodzica': 'Completing the parent job',

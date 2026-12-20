@@ -26,7 +26,7 @@ SWITCHES = {"pause": ("paused", True), "resume": ("paused", False),
             "drain": ("draining", True), "accept": ("draining", False)}
 COMMON = ("type", "project", "profile", "size", "cores", "mem_gb", "gpu_slots", "exclusive")
 SUBMIT = ("recipe", "description", "priority", "estimate", "uncertainty", "dispatch", "estimate_source",
-          "interactive", *OWNER_FIELDS)
+          "interactive", "window", "manual", *OWNER_FIELDS)
 IDENTITY = ("name", "project", "dispatch", "local_exec", *OWNER_FIELDS)
 SUBCOMMANDS = ("cancel", "priority", "set-estimate", "progress", "answered")
 READ_ITEM = ("job", "wait", "logs", "attach")
@@ -53,6 +53,9 @@ def _submission(sub):
         run.add_argument("--" + option)
     run.add_argument("--detach", action="store_true", help="Return the ticket immediately")
     run.add_argument("--interactive", action="store_true", default=None, help="Allocate a reconnectable console")
+    run.add_argument("--window", action="store_true", default=None, help="Mark a visible application window")
+    run.add_argument("--manual", action="store_true", default=None,
+                     help="Invite someone to act and reserve the machine for this job")
     run.add_argument("--priority", type=int)
     run.add_argument("--estimate", type=int, metavar="SECONDS",
                      help="Required for agents. Estimate total runtime in whole seconds, excluding queue wait.")

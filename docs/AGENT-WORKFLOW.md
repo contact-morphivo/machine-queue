@@ -337,12 +337,16 @@ to add a reminder to **Needs you** with a stable `id`, your current `dispatchId`
 for an identical request. Create a fresh request when the affected revision changes.
 Without a dispatch, keep the question in your conversation and skip the reminder.
 
-For a manual test requiring a running application, use the project's declared
-manual type or visible-window option. Provide a dispatch and a concise name.
-An active `human_prompt` or manual window automatically appears in **Needs you**.
-The host retains that job's resources until it exits. Shared manual tests can
-block exclusive work. A dedicated window can pause the entire queue. Keep the
-worker conversation open for the user to confirm completion and close the test.
+Use `omq run --manual` or `queue_submit` with `manual: true` only when you
+actually invite a person to act in a running job. Give the job a concise name,
+a description and its dispatch. The service reserves the machine exclusively.
+The panel marks planned participation and adds the test to **Needs you** on start.
+Keep the worker conversation open to confirm the result and close the test.
+
+For an automated replay with a visible window, use `--window` or `window: true`.
+For a hands-on test with a visible window, specify both options. A type's
+`human_prompt` supplies the wording of an explicit invitation. A window,
+type name or command label alone never requests attention.
 Never infer approval from a missing process or dismiss another worker's request.
 
 Wait for an explicit human answer in that conversation. After a response or withdrawal,

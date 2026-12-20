@@ -188,13 +188,19 @@ test('a human hold appears on the running card and clears when the operation cha
   const m = machine()
   const active = m.snapshot!.jobs.running[0]
   active.window = true
+  active.manual = false
+  render(m)
+  assert.ok(get('#running .humanFlag').hidden)
+  assert.ok(get('#running .manualTools').hidden)
+  active.manual = true
+  active.exclusive = true
   render(m)
   assert.ok(!get('#running .humanFlag').hidden)
   assert.ok(get('#waiting .humanFlag').hidden)
   assert.match(get('#running .humanImpact').textContent!, /Test ręczny/)
   assert.equal(get('#running .compactMode use').getAttribute('href'), '#lock')
   assert.equal(get('#running .humanFlag use').getAttribute('href'), '#person')
-  active.window = false
+  active.manual = false
   render(m)
   assert.ok(get('#running .humanFlag').hidden)
   assert.equal(get('#running .humanImpact').textContent, '')

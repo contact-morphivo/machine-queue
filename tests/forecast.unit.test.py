@@ -23,7 +23,8 @@ class Projection(TestCase):
                 self.assertEqual(ticket["priority"] + ticket["priority_bonus"], ticket["effective_priority"])
         self.assertNotIn("priority_bonus", first)
         self.assertNotIn("effective_priority", view(rows, dict(LIMITS, mode="shortest"), 3100, [], 1)["jobs"]["waiting"][0])
-        self.assertNotIn("effective_priority", view([dict(first, window=True)], LIMITS, 3100, [], 1)["jobs"]["waiting"][0])
+        self.assertIn("effective_priority", view([dict(first, window=True)], LIMITS, 3100, [], 1)["jobs"]["waiting"][0])
+        self.assertNotIn("effective_priority", view([dict(first, manual=True)], LIMITS, 3100, [], 1)["jobs"]["waiting"][0])
 
     def test_shared_morning_in_the_overview_includes_headroom_and_a_revised_forecast(self):
         config = dict(capacity=dict(cores=10, mem_gb=24, gpu_slots=1))

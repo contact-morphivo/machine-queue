@@ -13,7 +13,11 @@ function waiting() {
 
 test('the adapter accepts a complete partition of live waiters and limits what leaves the source', async () => {
   const state = waiting()
+  state.jobs.waiting[0].window = true
+  state.jobs.waiting[1].manual = true
   const result = await order('local.py', state, signal, async (path, data) => {
+    assert.equal(data.waiting[0].manual, undefined)
+    assert.equal(data.waiting[1].manual, true)
     assert.equal(path, 'local.py')
     assert.equal(data.cores, 16)
     assert.equal(data.sample, 1500)

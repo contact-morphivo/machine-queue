@@ -203,7 +203,7 @@ def _waiting(rows, mode, now):
     waiting = [dict(j) for j in rows if j["state"] == "waiting"]
     if mode in PRIORITY_MODES:
         for job in waiting:
-            if not job["window"]:
+            if not job.get("manual"):
                 bonus = priority_bonus(job, mode, now)
                 job.update(priority_bonus=bonus, effective_priority=job["priority"] + bonus)
     return waiting

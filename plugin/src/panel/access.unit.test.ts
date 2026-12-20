@@ -12,6 +12,12 @@ test('a clock marks a planned step and a person marks a live request independent
   const item = state.jobs.waiting[0]
   item.human_prompt = { en: 'Check the preview' }
   const draw = (running: boolean) => renderAccess(chart, item, { label: '#14', running, state })
+  item.window = true
+  assert.equal(draw(false), undefined)
+  assert.equal(draw(true), undefined)
+  assert.equal(chart.querySelector('use')!.getAttribute('href'), '#group')
+  item.manual = true
+  item.window = false
   assert.equal(draw(false), 'Zaplanowano mój udział')
   assert.match(chart.title, /Współdzielone.*Check the preview/)
   assert.match(chart.title, /Priorytet bazowy -3/)
@@ -37,7 +43,7 @@ test('a clock marks a planned step and a person marks a live request independent
   assert.equal(chart.querySelector('use')!.getAttribute('href'), '#group')
   setLanguage('en')
   assert.equal(draw(true), 'Needs you')
-  delete item.human_prompt
+  item.manual = false
   assert.equal(draw(true), undefined)
   assert.doesNotMatch(chart.title, /Check the preview/)
   assert.ok(!chart.querySelector('.humanFlag:not([hidden])'))
@@ -50,7 +56,7 @@ test('the same row can switch from a shared build to an exclusive manual window'
   const item = { ...job, class: 'build', window: false, exclusive: false }
   renderAccess(card, item)
   assert.equal(card.textContent, 'Współdzielone')
-  Object.assign(item, { class: 'window', window: true, exclusive: true })
+  Object.assign(item, { class: 'window', window: true, exclusive: true, manual: true })
   renderAccess(card, item)
   assert.match(card.textContent!, /Test ręczny.*na wyłączność/)
   setLanguage('en')

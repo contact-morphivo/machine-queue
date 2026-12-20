@@ -75,16 +75,18 @@ test('ending a manual job requires a live reservation and an explicit provider g
   job.window = true
   assert.equal(manualTarget(state, job.ticket), undefined)
   job.can_end_manual = true
+  assert.equal(manualTarget(state, job.ticket), undefined)
+  job.manual = true
   assert.equal(manualTarget(state, job.ticket), job)
   const manual = { ...job, window: false, human_prompt: { en: 'Review the print' } }
   state.jobs.running = [manual]
   assert.equal(manualTarget(state, job.ticket), manual)
-  for (const invalid of [{ alive: false }, { can_end_manual: false }, { window: false }, { pid: 0 },
+  for (const invalid of [{ alive: false }, { can_end_manual: false }, { manual: false }, { pid: 0 },
     { state: 'fencing' }, { state: 'granted' }, { retry_state: 'waiting' }, { since: -1 }, { since: 0.1 }]) {
     state.jobs.running = [Object.assign({}, job, invalid)]
     assert.equal(manualTarget(state, job.ticket), undefined)
   }
-  Object.assign(state.jobs.waiting[0], { window: true, can_end_manual: true })
+  Object.assign(state.jobs.waiting[0], { manual: true, can_end_manual: true })
   assert.equal(manualTarget(state, state.jobs.waiting[0].ticket), undefined)
 })
 

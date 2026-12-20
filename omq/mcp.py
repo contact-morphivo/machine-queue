@@ -24,6 +24,8 @@ TYPES = {"mode": {"enum": list(MODES)}, "previous": {"enum": list(MODES)}, "scal
          "description": dict(type="string", minLength=1, description=DESCRIPTION_HELP,
                              examples=["Compare invoice totals with the monthly report. List any mismatches."]),
          "estimate": RUNTIME, "estimate_seconds": RUNTIME, "exclusive": {"type": "boolean"},
+         "window": dict(type="boolean", description="The application opens a visible window. This alone sends no invitation."),
+         "manual": dict(type="boolean", description="Set only when inviting a person to act. The job runs alone."),
          "uncertainty": dict(type=["string", "null"], pattern="^" + PATTERN + "$",
                              description=HELP + " Use null to restore the machine default."),
          "depends": {"type": "array", "items": {"type": "integer"}},
@@ -41,7 +43,7 @@ TOOLS = {
     "submit": ("Submit an approved recipe once. Write a human-readable name and a description of the goal "
                f"and expected result in 1 to {MAX_SENTENCES} sentences. Supply an idempotency key and runtime "
                "in seconds.", "submit", ("recipe", "key", "name", "description", "priority", "estimate"),
-               ("project", "depends", "review", "dispatch", "uncertainty", *WORK)),
+               ("project", "depends", "review", "dispatch", "uncertainty", "window", "manual", *WORK)),
     "set_mode": ("Change future scheduling on this machine. The default priority mode balances base priority "
                  "and waiting time. Strict uses only the base priority, so lower priorities may wait indefinitely.",
                  "mode", ("revision", "previous", "mode"), ()),

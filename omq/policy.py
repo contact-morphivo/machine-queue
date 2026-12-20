@@ -15,7 +15,7 @@ FLAGS = ("measurement", "offscreen", "restartable", "preempts")
 OWNER_FIELDS = ("task", "session", "worktree", "branch", "workspace", "environment")
 EXECUTION_FIELDS = ("argv", "env", "cwd")
 SUBMISSION = ("key", "name", "description", "project", "type", "profile", "size", "recipe", "dispatch",
-              "priority", "estimate", "uncertainty", "exclusive", "depends", "review", "client_pid",
+              "priority", "estimate", "uncertainty", "exclusive", "window", "manual", "depends", "review", "client_pid",
               "estimate_source", "parent", "detached", "interactive", *EXECUTION_FIELDS, *OWNER_FIELDS, *RESOURCES)
 ROLES = {"panel": {"mode", "headroom", "reminder", "uncertainty", "estimate", "priority", "inventory", "end-manual"},
          "orchestrator": {"mode", "reminder", "uncertainty", "estimate", "priority", "submit", "inventory", "cancel", "review"},
@@ -29,7 +29,7 @@ def permit(actor, action):
 
 
 def can_end_manual(job):
-    return job["state"] == "running" and bool(job.get("window") or job.get("human_prompt"))
+    return job["state"] == "running" and job.get("manual") is True
 
 
 def can_read(actor, job):
@@ -182,15 +182,21 @@ def resources(body, rule, capacity):
 
 
 def access(actor, body, rule):
-    check(type(body.get("exclusive", False)) is bool, "Exclusive must be boolean")
+    for field in ("exclusive", "window", "manual"):
+        check(type(body.get(field, False)) is bool, "Expected a boolean access option")
     flags = {key: rule.get(key, False) for key in FLAGS}
-    window = rule.get("access") == "window"
-    if window or flags["preempts"]:
+    # Keep existing foreground policies restricted. A submitter cannot bypass a pause or personal reserve.
+    foreground = rule.get("access") == "window"
+    if foreground or flags["preempts"]:
         check(actor["role"] in ("owner", "orchestrator"), "Operator permission required", FORBIDDEN)
-    if "human_prompt" in rule:
-        flags["human_prompt"] = rule["human_prompt"]
-    return dict(flags, window=window, exclusive=body.get("exclusive", False) or
-                rule.get("access") in ("exclusive", "window"), attempt_limit=rule.get("attempts", 1))
+    manual = body.get("manual", False)
+    if manual:
+        flags["restartable"] = False
+        if "human_prompt" in rule:
+            flags["human_prompt"] = rule["human_prompt"]
+    return dict(flags, window=foreground or body.get("window", False), manual=manual, manual_override=manual and foreground,
+                exclusive=manual or body.get("exclusive", False) or rule.get("access") in ("exclusive", "window"),
+                attempt_limit=rule.get("attempts", 1))
 
 
 def _details(job, body, actor):

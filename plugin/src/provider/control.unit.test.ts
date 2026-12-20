@@ -50,6 +50,10 @@ test('manual stop checks the destination again and emits a single narrow write',
   Object.assign(job, { window: true, can_end_manual: 'yes' })
   assert.throws(() => snapshot(state))
   job.can_end_manual = true
+  assert.equal(command(state, stop), undefined)
+  Object.assign(job, { manual: 1 })
+  assert.throws(() => snapshot(state))
+  job.manual = true
   assert.deepEqual(command(state, stop), { ticket, pid, since })
   Object.assign(state.status, { instance: 'session' })
   job.version = 3
@@ -76,11 +80,11 @@ test('job descriptions are optional plain text on live and historical records', 
   state.history[0].description = ' '
   assert.throws(() => snapshot(state))
 })
-test('legacy Windows manual windows have a defined class, distinct from project labels', () => {
+test('class names and prompts cannot declare a manual job', () => {
   const state = sample()
   const running = state.jobs.running[0]
   running.class = 'window'
-  assert.equal(snapshot(state).jobs.running[0].window, true)
+  assert.equal(snapshot(state).jobs.running[0].window, undefined)
   running.window = false
   assert.equal(snapshot(state).jobs.running[0].window, false)
   delete running.window

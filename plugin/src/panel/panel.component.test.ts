@@ -39,6 +39,7 @@ test('Needs you opens the matching host and job, while only its confirmed card c
   const local = machine('local')
   const peer = machine()
   const job = peer.snapshot!.jobs.running[0]
+  job.manual = true
   job.human_prompt = { en: 'Check the preview' }
   job.can_end_manual = true
   peer.snapshot!.status.mode = 'priority'
@@ -74,6 +75,7 @@ test('manual work appears in the plan before an answer is due and clears on comp
   const host = machine()
   const state = host.snapshot!
   const job = state.jobs.waiting[0]
+  job.manual = true
   job.human_prompt = { en: 'Check the totals.', pl: 'Sprawdź sumy.' }
   job.estimated_start = state.status.sampled_at + 60
   job.estimated_end = job.estimated_start + 120

@@ -39,7 +39,7 @@ export function validDetails(job: Job) {
   return validTiming(job) && text(job.class) && optional(job.project_id) && optional(job.profile) && validText(job) &&
     [job.relative_start_seconds, job.relative_end_seconds].every(n => n === undefined || nonnegative(n)) &&
     [job.type_labels, job.human_prompt].every(names => names === undefined || !!names && text(names.en) && optional(names.pl)) &&
-    [job.window, job.can_end_manual].every(flag => flag === undefined || typeof flag === 'boolean') &&
+    [job.window, job.manual, job.can_end_manual].every(flag => flag === undefined || typeof flag === 'boolean') &&
     (!job.competing_pids || Array.isArray(job.competing_pids)) && validScore(job)
 }
 

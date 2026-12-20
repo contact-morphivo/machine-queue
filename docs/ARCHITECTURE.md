@@ -27,8 +27,8 @@
 | Desktop notification | One Orca alert for a ticket or independent decision that needs a person now. A planned step is silent. |
 | Run label | An optional short caption supplied by the program for its manual window. It conveys context, never a command or an Orca identity. |
 | Human review | A question answered in the worker's conversation. The reminder itself holds no resources. |
-| Planned human step | A queued or starting job whose declared prompt or manual window will need a person after startup. It becomes actionable on start. A separate open review linked to its ticket can already need a reply. |
-| Manual test | A running job that requires human attention and keeps its declared reservation until it ends. A manual window can also pause the queue. |
+| Planned human step | A queued or starting job whose submitter explicitly requested human participation with `manual: true`. It becomes actionable on start. A separate open review linked to its ticket can already need a reply. |
+| Manual test | A running job that explicitly invites someone to act. The standalone service reserves the whole machine until it ends. |
 | End manual job | An explicit operator request to cancel a running manual test and its descendants. It makes no decision about the test result or any review. |
 | Preemption | Pausing or restarting a running job under a host policy that permits both the requester and the affected job. Disabled by default. |
 | Observation | A running duration estimated from consecutive samples. Disappearance alone cannot prove success. |
@@ -256,12 +256,13 @@ flowchart TD
   labels and type IDs grant no priority or exclusive access. An unscoped legacy queue may
   still use its historical display translations. Keep project-provided metadata as text.
   `assignments.ts` distinguishes a future manual step from an open request.
-  A localized `human_prompt` or manual window signals planned participation
-  while the job waits for a slot or starts. A running job needs attention.
+  Only a true `manual` flag signals planned participation while a job waits for a
+  slot or starts. The request becomes actionable on start. A localized `human_prompt`
+  supplies its wording. A visible `window` alone never creates an invitation.
   A ticketed question from the same host takes precedence, including while
   the job is waiting. The inbox lists the question once. A standalone question
-  stays in the inbox even if the worker has other jobs. The adapter normalizes
-  unscoped legacy manual windows. Only the provider determines access.
+  stays in the inbox even if the worker has other jobs. Providers without an explicit
+  flag have no implicit manual requests. Only the provider determines access.
 - `panel/manual.ts` offers a confirmed stop only for live, provider-authorized
   manual work. The worker rechecks the target at the destination before a single
   conditional write. The service checks identity and manual participation in its

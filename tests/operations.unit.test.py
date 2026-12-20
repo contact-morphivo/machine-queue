@@ -29,8 +29,8 @@ class Operations(TestCase):
         with self.assertRaises(Fault) as wrong_job:
             self.update("end-manual", values, panel)
         self.assertEqual(wrong_job.exception.status, CONFLICT)
-        row["window"] = True
-        self.store.save(row, "window", 100)
+        row["manual"] = True
+        self.store.save(row, "manual", 100)
         values["revision"] = row["version"]
         for bad in [dict(pid=44), dict(since=100), dict(revision=1), dict(reason="override"), dict(pid=False),
                     dict(since=float(row["since"])), dict(since=0)]:

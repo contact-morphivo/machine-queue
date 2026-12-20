@@ -108,7 +108,7 @@ test('history and the human inbox keep their tabs and selection across provider 
   draw(m, [m])
   assert.ok(!get('#showReviews').hidden)
   assert.ok(!get('#reviewPane').hidden)
-  state.jobs.running[0].window = true
+  state.jobs.running[0].manual = true
   draw(m, [m])
   assert.equal(get('#showReviews').dataset.problems, '1')
   assert.match(get('#inbox').textContent!, /Test ręczny/)

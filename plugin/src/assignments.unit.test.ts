@@ -13,11 +13,16 @@ test('only explicit human steps signal a future check, independently of access a
   item.label = 'Manual review'
   assert.equal(humanStep(s, item, false), undefined)
   item.window = true
+  item.class = 'window'
+  item.exclusive = true
+  assert.equal(humanStep(s, item, false), undefined)
+  item.manual = true
   const planned = humanStep(s, item, false)!
   assert.ok(planned.planned)
   assert.doesNotMatch(planned.question, /in progress/)
   assert.match(planned.impact, /new jobs/i)
   item.window = false
+  item.exclusive = false
   item.human_prompt = { en: 'Check the preview.' }
   assert.equal(humanStep(s, item, false)?.question, item.human_prompt.en)
   assert.match(humanStep(s, item, false)!.impact, /exclusive/i)
@@ -50,7 +55,7 @@ test('a ticketed review takes precedence while a separate question stays in the 
   const review = { id: 'check', question: 'Does the sample match?', impact: 'Blocks export', requester: 'Editor', dispatchId }
   s.reviews = [review]
   assert.equal(humanStep(s, item, true), undefined)
-  item.window = true
+  item.manual = true
   s.reviews.push({ ...review, id: 'ready', ticket: item.ticket })
   assert.equal(humanStep(s, item, true)?.question, review.question)
   assert.deepEqual(requests(m), s.reviews)
@@ -62,9 +67,9 @@ test('only running manual jobs add reminders and keep their policy, owner and ac
   const active = s.jobs.running[0]
   setLanguage('pl')
   assert.deepEqual(requests(m), [])
-  s.jobs.waiting[0].window = true
+  s.jobs.waiting[0].manual = true
   assert.deepEqual(requests(m), [])
-  active.window = true
+  Object.assign(active, { window: true, exclusive: true, manual: true })
   m.worktrees[active.ticket] = worker.path
   const manual = requests(m)[0]
   assert.equal(manual.dispatchId, worker.dispatchId)
@@ -73,6 +78,7 @@ test('only running manual jobs add reminders and keep their policy, owner and ac
   assert.equal(manual.ticket, active.ticket)
   s.jobs.waiting[0].alive = false
   active.window = false
+  active.exclusive = false
   active.human_prompt = { en: 'Check the plan', pl: 'Sprawdź plan' }
   active.display_name = 'Plan'
   m.workers.push({ ...worker, dispatchId })

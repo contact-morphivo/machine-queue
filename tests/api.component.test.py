@@ -23,7 +23,7 @@ class ControlPlane(TestCase):
         self.engine.config["projects"]["local"]["types"]["inspect"] = dict(
             access="window", human_prompt={"en": "Inspect the preview"})
         owner, panel = self.token("owner"), self.token("panel")
-        self.api.request("/v1/jobs", owner, request(type="inspect"))
+        self.api.request("/v1/jobs", owner, request(type="inspect", manual=True))
         self.api.request("/v1/jobs", owner, request(key="next"))
         def running():
             return self.api.request("/api/snapshot", panel)["jobs"]["running"][0]

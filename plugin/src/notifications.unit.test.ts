@@ -11,10 +11,26 @@ const review = { id: 'check-1', question: 'Approve the draft?', requester: 'Revi
 function manual(id = 'peer') {
   const host = machine(id)
   Object.assign(host.snapshot!.jobs.running[0], {
-    window: true, display_name: 'Check the lighting', run_label: 'Sunrise\n  •  camera 2'
+    manual: true, window: true, display_name: 'Check the lighting', run_label: 'Sunrise\n  •  camera 2'
   })
   return host
 }
+
+test('an automatic replay never sends an invitation, even with old type metadata', async () => {
+  const desk = desktop()
+  const notify = notifications(desk.api)
+  const host = manual()
+  const job = host.snapshot!.jobs.running[0]
+  Object.assign(job, { class: 'manual', human_prompt: { en: 'Review' }, can_end_manual: true })
+  delete job.manual
+  await notify([host])
+  job.manual = false
+  await notify([host])
+  assert.deepEqual(desk.messages, [])
+  job.manual = true
+  await notify([host])
+  assert.equal(desk.messages.length, 1)
+})
 
 test('one notification per ticket across overlapping snapshots, disconnects, settings changes and restart', async () => {
   const desk = desktop()
@@ -39,7 +55,7 @@ test('only actionable work is eligible, including a decision before admission an
   const host = manual()
   const snapshot = host.snapshot!
   const job = snapshot.jobs.running[0]
-  snapshot.jobs.waiting[0].window = true
+  snapshot.jobs.waiting[0].manual = true
   for (const state of ['granted', 'uncertain', 'fencing'] as const) {
     job.state = state
     await notify([host])
