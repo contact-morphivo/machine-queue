@@ -1,0 +1,226 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Machine Queue · Two AI agents. One machine.</title>
+<meta name="description" content="See how AI agents share a workstation. Watch the 70-second film or try the interactive demo of a local SQLite queue, MCP tools and the Orca panel.">
+<meta name="color-scheme" content="dark">
+<meta name="theme-color" content="#06151c">
+<meta name="referrer" content="no-referrer">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; media-src 'self'; img-src 'self'; base-uri 'none'; form-action 'none'">
+<meta property="og:type" content="website">
+<meta property="og:title" content="Machine Queue · Two AI agents. One machine.">
+<meta property="og:description" content="Six threads each. Eight free. Watch the film or explore a four-agent replay in the real Orca panel.">
+<meta property="og:url" content="https://contact-morphivo.github.io/machine-queue/">
+<meta property="og:image" content="https://contact-morphivo.github.io/machine-queue/Machine-Queue-EN-cover.png">
+<meta property="og:image:alt" content="Two agents ask for six CPU threads each on a single machine.">
+<meta property="og:image:width" content="1080">
+<meta property="og:image:height" content="1350">
+<link rel="icon" type="image/svg+xml" href="./mark.svg">
+<link rel="canonical" href="https://contact-morphivo.github.io/machine-queue/">
+<style>
+*{box-sizing:border-box}
+:root{--accent:#7af2c4;--ink:#f2faf8;--muted:#a4bec4;--line:#c1efe327;color:var(--ink);font:16px/1.5 system-ui,-apple-system,sans-serif;background:#06151c}
+body{margin:0;min-height:100vh;background:radial-gradient(ellipse at 29% 27%,#123b3b99,transparent 58%),radial-gradient(ellipse at 80% 80%,#34335c47,transparent 57%);padding:clamp(20px,3vw,54px)}
+main{max-width:1070px;margin:auto;display:grid;grid-template-columns:1.04fr 1fr;gap:clamp(28px,5.6vw,80px);align-items:center;min-height:calc(100svh - clamp(40px,6vw,108px))}
+aside{order:2;min-width:0}
+header,nav,.row,a,.badge{display:flex;align-items:center}
+header{justify-content:space-between;gap:10px;margin-bottom:clamp(20px,3vh,36px)}
+.badge{font-weight:750;letter-spacing:-.7px;font-size:20px;gap:11px;white-space:nowrap}
+a,button{font:inherit;color:inherit;text-decoration:none;background:none;border:0;cursor:pointer}
+a:focus-visible,button:focus-visible,input:focus-visible{outline:2px solid var(--accent);outline-offset:3px}
+nav{background:#ffffff0b;padding:4px;border-radius:22px;border:1px solid #75919245}
+nav button{font-size:13px;font-weight:650;padding:5px 13px;border-radius:18px;color:var(--muted)}
+nav button[aria-pressed=true],a.primary{background:var(--accent);color:#08241d}
+h1{font-size:clamp(33px,3.8vw,52px);line-height:1.07;letter-spacing:-.045em;margin:0 0 15px}
+strong{font-weight:inherit;color:var(--accent)}
+p{color:var(--muted);font-size:16px;margin:0 0 20px;line-height:1.45;max-width:49ch}
+.row{gap:12px 19px;flex-wrap:wrap}
+a{border-radius:11px;gap:9px;min-height:42px;font-size:14px;font-weight:630}
+a.primary{padding:10px 17px;font-size:15px}
+a.primary:hover{background:#adffde;color:#06251c}
+a:hover{color:var(--accent)}
+a svg{width:17px;height:17px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+#chapters{margin:20px 0 12px;border-top:1px solid var(--line)}
+#chapters button{display:grid;align-items:center;grid-template-columns:57px 1fr auto;width:100%;text-align:left;padding:9px 0;border-bottom:1px solid var(--line);font-size:15px;font-weight:535;line-height:1.4}
+#chapters button::after{content:"";border:5px solid transparent;border-left:7px solid currentColor;opacity:.6}
+#chapters button[aria-current=true],#chapters button:hover{color:var(--accent)}
+#chapters span{font:500 13px ui-monospace,Menlo,monospace;color:#93acb2}
+#chapters button[aria-current=true] span{color:var(--accent)}
+small{display:block;font-size:13px;line-height:1.5;color:var(--muted)}
+.downloads a{font-size:13px;color:var(--muted);text-decoration:underline;text-underline-offset:4px}
+.downloads a:hover{color:var(--accent)}
+video{display:block;width:100%;height:auto;aspect-ratio:4/5;border-radius:17px 17px 0 0;background:#081922;cursor:pointer;object-fit:contain}
+figure{margin:auto;order:1;align-self:center;width:min(100%,max(330px,calc(75svh - 46px)));background:#0b222a;box-shadow:0 24px 80px #00000047,0 0 0 1px #b4e9e639;border-radius:18px;min-width:0}
+.controls{display:flex;align-items:center;gap:12px;padding:8px 14px;min-height:56px}
+.controls button{display:grid;place-items:center;border-radius:9px;padding:6px;min-width:32px;min-height:34px}
+.controls button:hover{background:#ffffff18}
+.controls svg{height:20px;width:20px;fill:currentColor}
+.controls svg.outline{fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+.controls span{font:500 12px ui-monospace,Menlo,monospace;white-space:nowrap;letter-spacing:-.4px}
+.controls input{min-width:28px;width:100%;margin:0;accent-color:var(--accent);cursor:pointer}
+figure:fullscreen{display:flex;flex-direction:column;justify-content:center;max-width:none;width:100%;background:#030b0f}
+figure:fullscreen video{max-height:calc(100svh - 56px);height:calc(100svh - 56px);border-radius:0}
+.controls[hidden],.controls [hidden]{display:none}
+@media(min-width:761px) and (max-height:790px){header{margin-bottom:16px}#chapters{margin-top:16px}#chapters button{padding:7px 0}p{margin-bottom:14px}h1{font-size:40px}}
+@media(max-width:980px){.controls{gap:7px;padding:6px 9px}.row{gap:5px 14px}.row a{font-size:14px}a.primary{padding-inline:13px}}
+@media(max-width:760px){
+ body{padding:16px max(16px,calc(50vw - 270px)) 25px}
+ main{display:flex;flex-direction:column;gap:18px;min-height:unset;align-items:stretch}
+ aside{display:contents}header{order:1;margin:0}.badge{font-size:18px;gap:8px}
+ .intro{order:2}.intro h1,.intro p{position:absolute;overflow:hidden;clip-path:inset(50%);white-space:nowrap;width:1px;height:1px}
+ .row{justify-content:space-between;gap:4px 10px}.intro a{font-size:14px}.intro a.primary{padding:10px 13px}
+ figure{order:3;width:100%}.more{order:4}#chapters{margin:0 0 16px}
+ #chapters button{padding:12px 0}.downloads{justify-content:start;gap:18px}
+}
+@media(max-width:405px){.row a#source{padding:8px 4px}.intro a.primary{flex:1;justify-content:center}.controls{gap:5px}.controls span{font-size:11px}}
+@media(max-width:355px){#source svg{display:none}.intro a.primary{font-size:13px;padding:8px}}
+</style>
+</head>
+<body>
+<main>
+<aside>
+<header>
+<div class="badge"><svg width="34" height="34" viewBox="0 0 100 100" aria-hidden="true"><rect width="100" height="100" rx="25" fill="#7af2c4"/><path d="M25 31H55M35 50H75M25 69H47M65 69H75" stroke="#0a2825" stroke-width="9.3" stroke-linecap="round"/></svg>Machine Queue</div>
+<nav aria-label="English / Polski"><button type="button" lang="en" aria-pressed="true" data-lang="EN">EN</button><button type="button" lang="pl" aria-pressed="false" data-lang="PL">PL</button></nav>
+</header>
+<section class="intro">
+<h1><span id="one">Which job</span><br><strong id="two">starts first?</strong></h1>
+<p id="dek">Machine Queue reserves CPU, memory and GPU capacity before a job starts. See how four agents share two workstations.</p>
+<div class="row"><a class="primary" id="demo" href="./demo/"><span>Try the interactive demo</span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12h16m-7-7 7 7-7 7"/></svg></a>
+<a id="source" href="https://github.com/contact-morphivo/machine-queue"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m7 6-6 6 6 6m10-12 6 6-6 6m-3-15-4 18"/></svg><span>View on GitHub</span></a></div>
+</section>
+<section class="more">
+<div id="chapters" role="group" aria-label="Film chapters"></div>
+<small id="foot"></small>
+<div class="row downloads"><a id="movie" href="Machine-Queue-EN.mp4" download>Download MP4</a><a id="cover" href="Machine-Queue-EN-cover.png" download>Cover PNG</a></div>
+<noscript><a href="Machine-Queue-PL.mp4">Film po polsku</a><a href="Machine-Queue-EN.mp4">Film in English</a></noscript>
+</section>
+</aside>
+<figure><video playsinline tabindex="-1" controls preload="metadata"></video>
+<div class="controls" hidden>
+  <button id="play" type="button"><svg aria-hidden="true" viewBox="0 0 24 24"><path id="playShape" d="M5 3L21 12L5 21Z"/></svg></button>
+  <span id="time">0:00 / 1:10</span>
+  <input id="seek" type="range" min="0" max="69.6" step="0.02" value="0">
+  <button id="speaker" type="button"><svg class="outline" aria-hidden="true" viewBox="0 0 24 24"><path d="M3 9H7L12 5V19L7 15H3Z"/><path id="waves" d="M16 9Q19 12 16 15M19 6Q25 12 19 18"/></svg></button>
+  <button id="large" type="button"><svg class="outline" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 10V4H10 M14 4H20V10 M20 14V20H14 M10 20H4V14"/></svg></button>
+</div></figure>
+</main>
+<script>
+const copy={
+ PL:{demo:'Otwórz interaktywne demo',source:'GitHub',chapters:'Rozdziały filmu',one:'Kto rusza',two:'pierwszy?',dek:'Kolejka rezerwuje CPU, RAM i GPU przed startem zadania. Zobacz, jak czterej agenci dzielą zasoby dwóch maszyn.',chapter:['Dwa zadania chcą zająć ten sam procesor','Jedna kolejka na maszynę','Od zgłoszenia przez MCP do wyniku','Panel Orca i podział zasobów','Decyzja człowieka i zależności','Pomiar GPU na wyłączność','Postęp i korekta prognozy','Restart serwisu i historia pracy'],movie:'Pobierz MP4',cover:'Okładka PNG',foot:'Oryginalny panel wtyczki z danymi z testu systemowego. Maszyny, agenci, czas i praca są symulowane.'},
+ EN:{demo:'Try the interactive demo',source:'GitHub',chapters:'Film chapters',one:'Which job',two:'starts first?',dek:'Machine Queue reserves CPU, memory and GPU capacity before a job starts. See how four agents share two workstations.',chapter:['Two jobs compete for the CPU','One queue per machine','From an MCP request to a result','Sharing resources in Orca','Human review and dependencies','An exclusive GPU benchmark','Progress and a revised forecast','Service restart and job history'],movie:'Download MP4',cover:'Cover PNG',foot:'The actual plugin panel with data from the system test. The hosts, agents, clock and work are simulated.'}
+}
+const video=document.querySelector('video')
+const get=id=>document.getElementById(id)
+const timings=[0,7.2,12,26.4,36,43.2,48,55.2]
+const group=[...document.querySelectorAll('[data-lang]')]
+const container=video.closest('figure')
+const playback={
+ PL:['Odtwórz','Pauza','Pozycja filmu','Wycisz','Włącz dźwięk','Pełny ekran','Opuść pełny ekran'],
+ EN:['Play','Pause','Playback position','Mute','Unmute','Full screen','Exit full screen']
+}
+const clock=t=>Math.floor(t/60)+':'+String(Math.floor(t%60)).padStart(2,'0')
+const playPause=()=>{if(video.paused)video.play().catch(()=>{});else video.pause()}
+function transport(){
+ const labels=playback[lang]
+ get('playShape').setAttribute('d',video.paused?'M5 3L21 12L5 21Z':'M5 4H10V20H5Z M14 4H19V20H14Z')
+ get('waves').setAttribute('d',video.muted?'M16 9L22 15M22 9L16 15':'M16 9Q19 12 16 15M19 6Q25 12 19 18')
+ for(const [id,n] of [['play',video.paused?0:1],['seek',2],['speaker',video.muted?4:3],['large',document.fullscreenElement?6:5]]){
+    get(id).title=labels[n]
+    get(id).setAttribute('aria-label',labels[n])
+ }
+}
+video.controls=false
+document.querySelector('.controls').hidden=false
+video.addEventListener('click',playPause)
+get('play').addEventListener('click',playPause)
+get('speaker').addEventListener('click',()=>video.muted=!video.muted)
+get('seek').addEventListener('input',e=>video.currentTime=+e.target.value)
+get('large').hidden=!container.requestFullscreen&&!video.webkitEnterFullscreen
+get('large').addEventListener('click',()=>{
+ if(document.fullscreenElement)document.exitFullscreen()
+ else if(container.requestFullscreen)container.requestFullscreen().catch(()=>{})
+ else video.webkitEnterFullscreen?.()
+})
+for(const name of ['play','pause','volumechange','ended'])video.addEventListener(name,transport)
+document.addEventListener('fullscreenchange',transport)
+const buttons=timings.map((t,i)=>{
+ const b=document.createElement('button')
+ const stamp=document.createElement('span')
+ stamp.textContent='00:'+String(Math.round(t)).padStart(2,'0')
+ b.append(stamp,document.createTextNode(''))
+ b.addEventListener('click',()=>{playChapter(t)})
+ get('chapters').append(b)
+ return b
+})
+function update(){
+ get('time').textContent=clock(video.ended?70:video.currentTime)+' / 1:10'
+ get('seek').setAttribute('aria-valuetext',get('time').textContent)
+ get('seek').value=video.currentTime
+ const active=timings.filter(t=>t<=video.currentTime+.02).length-1
+ buttons.forEach((b,i)=>b.setAttribute('aria-current',String(i===active)))
+}
+
+let lang
+let seekOnLoad=0
+let playOnLoad=false
+function playChapter(t){
+ if(video.readyState===0){
+   seekOnLoad=t
+   playOnLoad=true
+ }else{
+   video.currentTime=t
+ }
+ video.play().catch(()=>{})
+}
+function refresh(l){
+ const code=l.toLowerCase(),info=copy[l]
+ document.documentElement.lang=code
+ document.title='Machine Queue · '+info.one+' '+info.two
+ for(const key of ['one','two','dek','movie','cover'])get(key).textContent=info[key]
+ for(const key of ['demo','source']){
+   get(key).querySelector('span').textContent=info[key]
+   get(key).setAttribute('aria-label',info[key])
+   get(key).title=info[key]
+ }
+ get('demo').href='./demo/?lang='+code
+ get('chapters').setAttribute('aria-label',info.chapters)
+ const vfile='Machine-Queue-'+l+'.mp4',cfile='Machine-Queue-'+l+'-cover.png'
+ get('movie').href=vfile
+ get('cover').href=cfile
+ get('foot').textContent=info.foot
+ group.forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.lang===l)))
+ buttons.forEach((b,i)=>b.lastChild.data=info.chapter[i])
+ video.setAttribute('aria-label',info.one+' '+info.two)
+ if(l!==lang){
+   if(video.readyState>0){
+     seekOnLoad=video.ended?0:video.currentTime
+     playOnLoad=!video.paused
+   }
+   lang=l
+   video.pause()
+   video.poster=cfile
+   video.onloadedmetadata=()=>{
+     if(seekOnLoad>0.01)video.currentTime=seekOnLoad
+     if(playOnLoad)video.play().catch(()=>{})
+     seekOnLoad=0
+     playOnLoad=false
+   }
+   video.src=vfile
+ }
+ transport()
+ update()
+}
+group.forEach(b=>b.addEventListener('click',()=>{
+ refresh(b.dataset.lang)
+ history.replaceState(null,'','?lang='+lang.toLowerCase())
+}))
+video.addEventListener('timeupdate',update)
+video.addEventListener('seeked',update)
+const chosen=new URLSearchParams(location.search).get('lang')?.toLowerCase()
+refresh(chosen==='pl'||(chosen!=='en' && navigator.language.toLowerCase().startsWith('pl'))?'PL':'EN')
+</script>
+</body>
+</html>
