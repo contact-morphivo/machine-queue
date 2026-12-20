@@ -3,7 +3,7 @@ import { test } from 'node:test'
 import { setLanguage } from '../messages.ts'
 setLanguage('pl')
 import { change, sample, signal } from '../queue.fixture.ts'
-import { HttpQueue, invalid, snapshot, stale, validChange } from './http.ts'
+import { boundedJson, HttpQueue, invalid, ReadError, snapshot, stale, validChange } from './http.ts'
 
 test('snapshot rejects incomplete payloads and drops redundant graph nodes', () => {
   const state = sample()
@@ -16,6 +16,40 @@ test('snapshot rejects incomplete payloads and drops redundant graph nodes', () 
   assert.equal(snapshot(state).jobs.waiting[0].estimate_seconds, 180)
   state.jobs.waiting[0].ticket = 0
   assert.throws(() => snapshot(state))
+})
+
+test('every ticket number from a provider is a positive integer before it reaches a selector', () => {
+  const bad = ['14"]', 0, 1.5, -2, null]
+  for (const value of bad) {
+    const problem = sample()
+    problem.problems = [{ type: 'long_wait', tickets: [value as number] }]
+    assert.throws(() => snapshot(problem), ReadError)
+    const edge = sample()
+    edge.graph.edges = [{ from: value as number, to: 13, kind: 'kolejności', reason: '' }]
+    assert.throws(() => snapshot(edge), ReadError)
+    const cycle = sample()
+    cycle.graph.cycles = [[13, value as number]]
+    assert.throws(() => snapshot(cycle), ReadError)
+  }
+  const untyped = sample()
+  untyped.problems = [{ tickets: [14] } as never]
+  assert.throws(() => snapshot(untyped), ReadError)
+  const kindless = sample()
+  kindless.graph.edges = [{ from: 14, to: 13 } as never]
+  assert.throws(() => snapshot(kindless), ReadError)
+})
+
+test('a body above the byte limit is refused while streaming, a declared one before reading', async () => {
+  assert.deepEqual(await boundedJson(Response.json({ ok: 1 }), 64), { ok: 1 })
+  const big = JSON.stringify({ text: 'x'.repeat(100) })
+  await assert.rejects(boundedJson(new Response(big), 64), /za duża/)
+  const declared = new Response('{}', { headers: { 'Content-Length': '65' } })
+  await assert.rejects(boundedJson(declared, 64), /za duża/)
+  assert.equal(declared.bodyUsed, false)
+  await assert.rejects(boundedJson(new Response('{"broken"'), 64), /Nieprawidłowa/)
+  assert.equal(await boundedJson(new Response(null, { status: 200 }), 64).catch(() => 'empty'), 'empty')
+  const queue = new HttpQueue('fixture.test', 9876, undefined, async () => new Response(big))
+  await assert.doesNotReject(queue.read(signal).catch(error => assert.ok(error instanceof ReadError)))
 })
 
 test('invalid changes, running or replaced jobs never reach POST', async () => {

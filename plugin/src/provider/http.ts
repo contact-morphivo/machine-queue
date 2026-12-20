@@ -1,7 +1,8 @@
-import { sameWaitingJob, validPriority, type Change, type Control, type Job, type Result, type Snapshot } from '../protocol.ts'
+import { sameWaitingJob, validPriority, type Change, type Control, type Edge, type Job, type Problem, type Result,
+  type Snapshot } from '../protocol.ts'
 import { command, validDetails, validExtras } from './control.ts'
 import { complete } from './order.ts'
-import { httpStatus, second, timeout } from '../constants.ts'
+import { httpStatus, limits, second, timeout } from '../constants.ts'
 import { t } from '../messages.ts'
 import { annotate } from '../assignments.ts'
 
@@ -22,11 +23,17 @@ const validJob = (job: Job) => positive(job.ticket) && validDetails(job) && type
   (job.estimate_seconds == null || positive(job.estimate_seconds)) &&
   (job.history_seconds == null || positive(job.history_seconds))
 
+// Ticket numbers end up in panel selectors, so every one must be a plain positive integer.
+const tickets = (list: unknown) => Array.isArray(list) && list.every(positive)
+const validProblem = (problem: Problem) => typeof problem?.type === 'string' && tickets(problem.tickets)
+const validEdge = (edge: Edge) => positive(edge?.from) && positive(edge.to) && typeof edge.kind === 'string'
+
 function validateSnapshot(data: Snapshot) {
   if (!data?.status || !Number.isFinite(data.status.sampled_at) ||
       !data.jobs?.running?.every(validJob) || !data.jobs.waiting?.every(validJob) ||
-      !Array.isArray(data.problems) || !data.problems.every(p => Array.isArray(p.tickets)) ||
-      !Array.isArray(data.graph?.edges) || !Array.isArray(data.graph.cycles) || !validExtras(data)) {
+      !Array.isArray(data.problems) || !data.problems.every(validProblem) ||
+      !Array.isArray(data.graph?.edges) || !data.graph.edges.every(validEdge) ||
+      !Array.isArray(data.graph.cycles) || !data.graph.cycles.every(tickets) || !validExtras(data)) {
     throw new ReadError(t('invalidResponse'))
   }
 }
@@ -39,6 +46,27 @@ export function snapshot(data: Snapshot): Snapshot {
   const links = edges.map(edge => edge.kind === 'logical' ? { ...edge, kind: 'logiczna' } : edge)
   return { status, jobs: annotated, problems, graph: { edges: links, cycles }, ...(history && { history }),
     ...(reviews && { reviews }), ...(projected?.length && complete(projected, jobs.waiting) && { projected }) }
+}
+
+/** The body as JSON, refused once it passes `limit` bytes, before the whole of it is held. */
+export async function boundedJson(response: Response, limit = limits.httpBytes): Promise<unknown> {
+  if (Number(response.headers.get('content-length')) > limit) throw new ReadError(t('tooLarge'))
+  const chunks: Uint8Array[] = []
+  let size = 0
+  const reader = response.body?.getReader()
+  for (let part = await reader?.read(); part && !part.done; part = await reader!.read()) {
+    size += part.value.byteLength
+    if (size > limit) {
+      await reader!.cancel()
+      throw new ReadError(t('tooLarge'))
+    }
+    chunks.push(part.value)
+  }
+  try {
+    return JSON.parse(Buffer.concat(chunks).toString('utf8'))
+  } catch {
+    throw new ReadError(t('invalidResponse'))
+  }
 }
 
 export const invalid = (message: string): Result => ({ ok: false, message })
@@ -84,7 +112,7 @@ export class HttpQueue {
       throw new ReadError(t('offline') + (code ? ' · ' + code : ''))
     }
     if (!response.ok) throw new ReadError(`HTTP ${response.status}`)
-    return response.json()
+    return boundedJson(response) as Promise<never>
   }
 
   async machines(signal: AbortSignal): Promise<Dashboard[]> {

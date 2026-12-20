@@ -19,10 +19,13 @@ export const timeout = {
   remoteRead: service + transit, remoteWrite: 2 * service + transit, forecast: second,
   panel: minute
 }
+// The largest CLI output or HTTP body held in memory; the service relays at most half of it from its peer.
+const payloadBytes = 8 * 1024 ** 2
 export const limits = {
   maxIntervalMinutes: 1_440,
   maxRamGb: 999_999,
-  maxPriority: 999_999_999, maxPort: 65_535, worktrees: 10_000, cliBytes: 8 * 1024 ** 2, forecast: 64
+  maxPriority: 999_999_999, maxPort: 65_535, worktrees: 10_000, cliBytes: payloadBytes, httpBytes: payloadBytes,
+  forecast: 64
 }
 export const httpStatus = { changed: 204, invalid: 400, forbidden: 403, conflict: 409 }
 export const loopback = '127.0.0.1'

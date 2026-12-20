@@ -373,6 +373,7 @@ const messages = {
   forbidden: ['The service disallows changes from this machine.', 'Serwis nie zezwala na zapis z tej maszyny.'],
   rejected: ['The service rejected the ticket or priority.', 'Serwis odrzucił numer biletu lub priorytet.'],
   invalidResponse: ['Invalid queue response.', 'Nieprawidłowa odpowiedź serwisu.'],
+  tooLarge: ['The queue response is too large.', 'Odpowiedź serwisu jest za duża.'],
   noList: ['Missing machine list.', 'Brak listy maszyn.'],
   noHost: ['Orca has no queue endpoint for this host.', 'Orca nie udostępnia adresu kolejki na tym hoście.'],
   noPeer: ['Machine is not responding.', 'Maszyna nie odpowiada.'],
