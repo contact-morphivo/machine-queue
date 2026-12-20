@@ -4,7 +4,7 @@ from omq import digest
 from omq import EXIT_FAILURE, Fault, GIB, LEASE_SECONDS
 from omq.leases import receipt, scope
 from omq.operations import submit
-from support import actor, request, service
+from support import actor, parent_proof, request, service
 
 
 class Tests(TestCase):
@@ -38,10 +38,10 @@ class Tests(TestCase):
     def test_inherited_grant_does_not_add_a_second_memory_credit(self):
         self.change("submit", request(cores=2, mem_gb=4))
         token = self.start()["token"]
-        link = dict(ticket=1, generation=1, handle=scope(token))
+        link = dict(ticket=1, generation=1)
         with self.store.tx():
             submit(self.store, self.engine.config, actor(), request("child", client_pid=99, mem_gb=2, parent=link),
-                   self.now, related=lambda *a: True)
+                   self.now, related=lambda *a: True, parent=parent_proof(scope(token)))
         proc = Mock(pid=42)
         proc.memory_full_info.return_value.uss = 2 * GIB
         self.engine.members.return_value = [proc]

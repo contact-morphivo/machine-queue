@@ -13,7 +13,7 @@ SETTINGS = ("mode", "headroom", *SETTING_NAMES, "paused", "draining")
 EDITS = ("estimate", "priority", "review", "cancel", "progress", "end-manual")
 
 
-def submit(store, config, actor, body, now, recipes_only=False, related=lineage):
+def submit(store, config, actor, body, now, recipes_only=False, related=lineage, parent=None):
     permit(actor, "submit")
     key = text(body.get("key"), MAX_KEY)
     check(not recipes_only or "recipe" in body, "Choose an approved recipe", FORBIDDEN)
@@ -31,9 +31,9 @@ def submit(store, config, actor, body, now, recipes_only=False, related=lineage)
         check(can_read(actor, store.get(dependency)), "Dependency denied", FORBIDDEN)
     if "parent" in body:
         check(not body.get("detached"), "Nested work must stay attached")
-        link = fields(body["parent"], ("ticket", "generation", "handle"))
-        parent = integer(link.get("ticket"), 1)
-        nested(job, store.get(parent), store.lease(parent), link, body.get("client_pid"), now, related)
+        link = fields(body["parent"], ("ticket", "generation"))
+        ticket = integer(link.get("ticket"), 1)
+        nested(job, store.get(ticket), store.lease(ticket), link, body.get("client_pid"), now, parent, related)
     else:
         check(not machine["draining"], "Queue is draining", CONFLICT)
     store.insert(job, key, signature, payload)

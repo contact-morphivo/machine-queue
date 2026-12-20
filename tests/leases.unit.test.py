@@ -1,7 +1,7 @@
 from unittest import TestCase
-from omq import Fault, LEASE_SECONDS, digest
+from omq import FORBIDDEN, Fault, LEASE_SECONDS, digest
 from omq.leases import grant, expired, verify, nested, pulse, receipt, confirm, action, scope
-from support import job, clock
+from support import job, clock, parent_proof
 
 
 class Lease(TestCase):
@@ -42,16 +42,23 @@ class Lease(TestCase):
             self.assertFalse(confirm(self.lease, bad))
         parent = dict(self.row, state="running", pid=42, born=22)
         task = job(2)
-        link = dict(ticket=1, generation=1, handle=scope(self.token))
-        nested(task, parent, self.lease, link, 5, self.now, lambda *args: True)
+        link = dict(ticket=1, generation=1)
+        proof = parent_proof(scope(self.token))
+        nested(task, parent, self.lease, link, 5, self.now, proof, lambda *args: True)
         self.assertEqual(task["parent"], 1)
         for bad in (dict(task, cores=10), dict(task, depends=[1]), dict(task, review={}),
                     dict(task, exclusive=True), dict(task, project_id="other")):
             with self.assertRaises(Fault):
-                nested(bad, parent, self.lease, link, 5, self.now, lambda *args: True)
+                nested(bad, parent, self.lease, link, 5, self.now, proof, lambda *args: True)
         with self.assertRaises(Fault):
-            nested(task, parent, self.lease, link, 5, self.now, lambda *args: False)
+            nested(task, parent, self.lease, link, 5, self.now, proof, lambda *args: False)
+        # The plain scope, another key, another ticket or grant, or no proof at all never nests.
+        for forged in (None, parent_proof("bad"), parent_proof(self.token), parent_proof(scope(self.token), ticket=2),
+                       parent_proof(scope(self.token), generation=2)):
+            with self.assertRaises(Fault) as refused:
+                nested(task, parent, self.lease, link, 5, self.now, forged, lambda *args: True)
+            self.assertEqual(refused.exception.status, FORBIDDEN)
         with self.assertRaises(Fault):
-            nested(task, parent, self.lease, dict(link, handle="bad"), 5, self.now, lambda *args: True)
+            nested(task, parent, self.lease, dict(link, generation=2), 5, self.now, proof, lambda *args: True)
         self.assertEqual(action(parent), "run")
         self.assertEqual(action(dict(parent, state="fencing")), "stop")

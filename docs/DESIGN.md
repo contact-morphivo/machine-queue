@@ -221,7 +221,7 @@ omq cancel <id> --reason "Superseded by another run"
   policy stops it. Treat logs and arguments as private. Never pass secrets on a command line.
 - **Nested work**. A synchronous child of either mode runs in the foreground. An inherited
   scoped handle identifies its live parent, machine and lease generation. Verify possession
-  and the process lineage locally. Record the dependency and borrow the parent's resources
+  by a per-request proof (the handle never travels) and the process lineage locally. Record the dependency and borrow the parent's resources
   without a second reservation. Simultaneous siblings share the allowance. An excess request
   is rejected to avoid a deadlock. Disallow
   detached children borrowing a temporary parent lease. A child cannot release its parent.

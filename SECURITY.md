@@ -23,7 +23,8 @@ commands, prompts, dispatches and ticket labels in a reproduction.
 - Keep the service on loopback. Provision each host separately. Use an agent
   credential for approved recipes and a panel credential for the sidebar.
   Keep tokens out of prompts and URLs. Clients prove a credential to the local
-  port with a single-use challenge and never send it. The stored verifier is the
+  port with a single-use challenge and never send it. A nested job proves its
+  inherited parent handle the same way. The stored verifier is the
   key of that proof, so protect database and policy backups like the tokens.
 - The queue home contains credentials, private policy, a database and retained
   output. Restrict its permissions and protect its backups. Terminal input

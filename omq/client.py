@@ -41,8 +41,11 @@ def _challenge(port):
     return proofs.offered(reply)
 
 
-def request(info, path, body=None):
-    """One exchange in which neither side reveals the credential or its verifier."""
+def request(info, path, body=None, parent=None):
+    """One exchange in which neither side reveals the credential or its verifier.
+
+    `parent` is the stored digest of a parent's child scope. It keys a proof of the nested
+    submission's `parent` ticket and generation, bound to the same challenge and request."""
     challenge = _challenge(info["port"])
     nonce = proofs.nonce()
     data = canonical(body).encode() if body is not None else None
@@ -51,6 +54,10 @@ def request(info, path, body=None):
     headers = {"Authorization": proofs.authorization(info["verifier"], info["id"], challenge, nonce, method, path),
                "X-OMQ-Machine": info["machine"], "X-OMQ-Instance": info["instance"],
                "Content-Type": "application/json", "Accept": "application/json, text/event-stream"}
+    if parent:
+        link = body["parent"]
+        headers[proofs.PARENT_HEADER] = proofs.parent_proof(parent, info["id"], challenge, nonce, method, path,
+                                                            link["ticket"], link["generation"])
     try:
         connection.request(method, path, body=data, headers=headers)
         response = connection.getresponse()
@@ -66,8 +73,8 @@ def request(info, path, body=None):
         connection.close()
 
 
-def call(home, client, path, body=None):
-    return request(connect_info(home, client), path, body)
+def call(home, client, path, body=None, parent=None):
+    return request(connect_info(home, client), path, body, parent)
 
 
 def channel(home, launch, action, **data):

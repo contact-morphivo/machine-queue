@@ -16,6 +16,8 @@ from . import FORBIDDEN, MINUTE, Fault, check
 
 LABEL = "omq proof v1"
 HEADER = "X-OMQ-Proof"
+# A nested submission's proof of its parent's child scope. The scope itself never leaves the child.
+PARENT_HEADER = "X-OMQ-Parent"
 CHALLENGE_PATH = "/v1/challenge"
 CHALLENGE_SECONDS = MINUTE // 2
 # Open at once. Loopback clients cannot keep more requests in flight than this.
@@ -28,6 +30,7 @@ LEASE = "lease"
 NONCE = re.compile(r"[A-Za-z0-9_-]{22}")
 AUTHORIZATION = re.compile(r"OMQ-Proof id=([A-Za-z0-9_-]{1,64}), challenge=([A-Za-z0-9_-]{22}), "
                            r"nonce=([A-Za-z0-9_-]{22}), proof=([0-9a-f]{64})")
+DIGEST = re.compile(r"[0-9a-f]{64}")
 UNPROVEN = "The service on the queue port did not prove it is the machine queue"
 
 
@@ -41,6 +44,23 @@ def client_proof(verifier, identity, challenge, nonce, method, target):
 
 def server_proof(verifier, identity, challenge, nonce):
     return _mac(verifier, "server", identity, challenge, nonce)
+
+
+def parent_proof(key, identity, challenge, nonce, method, target, ticket, generation):
+    """Keyed by the stored `nested` digest of the child scope, bound to one exchange, ticket and grant."""
+    return _mac(key, "parent", identity, challenge, nonce, method, target, str(ticket), str(generation))
+
+
+class Parent:
+    """The parent proof a request carried, checked once the daemon has read the parent's lease."""
+
+    def __init__(self, proof, identity, challenge, nonce, method, target):
+        check(DIGEST.fullmatch(proof), "Invalid parent grant", FORBIDDEN)
+        self.proof = proof
+        self.exchange = (identity, challenge, nonce, method, target)
+
+    def proves(self, key, ticket, generation):
+        return same(self.proof, parent_proof(key, *self.exchange, ticket, generation))
 
 
 def nonce():

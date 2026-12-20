@@ -24,11 +24,11 @@ class Engine:
         self.sample = {}
         self.console = Console()
 
-    def mutate(self, actor, operation, body, ticket=None, recipes_only=False):
+    def mutate(self, actor, operation, body, ticket=None, recipes_only=False, parent=None):
         with self.store.tx():
             now = self.clock()
             if operation == "submit":
-                return operations.submit(self.store, self.config, actor, body, now, recipes_only)
+                return operations.submit(self.store, self.config, actor, body, now, recipes_only, parent=parent)
             if operation == "inventory":
                 operations.inventory(self.store, actor, body, now.now)
                 return {}

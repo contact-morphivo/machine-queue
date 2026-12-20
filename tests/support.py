@@ -50,3 +50,11 @@ def service(test):
     measure = Mock(return_value=dict(free_ram_gb=16, cpu={"logical": 8, "usage": 33},
                                      competing_pids=[], human_active=False))
     return Engine(home, config, store, lambda: fake, start, measure, Mock(return_value=[]), Mock())
+
+
+def parent_proof(handle, ticket=1, generation=1, identity="owner"):
+    """A nested submission's proof of the child scope `handle`, as the daemon receives it."""
+    from omq import digest
+    from omq.proofs import Parent, parent_proof as sign
+    exchange = (identity, "c" * 22, "n" * 22, "POST", "/v1/jobs")
+    return Parent(sign(digest(handle), *exchange, ticket, generation), *exchange)

@@ -4,7 +4,7 @@ from http import HTTPStatus
 
 from omq.client import request, call, supervisor
 from omq import Fault, LOOPBACK, digest
-from omq.proofs import CHALLENGE_PATH, HEADER, client_proof, parse, server_proof
+from omq.proofs import CHALLENGE_PATH, HEADER, PARENT_HEADER, client_proof, parent_proof, parse, server_proof
 from omq.config import private_write
 from support import host
 
@@ -54,6 +54,18 @@ class Transport(TestCase):
         with self.assertRaises(Fault):
             request(self.info, "/v1/jobs")
         self.assertEqual(client.close.call_count, 8)
+
+    def test_a_nested_submission_proves_the_parent_scope_on_the_same_exchange(self):
+        body = dict(key="child", parent=dict(ticket=3, generation=2))
+        self.assertTrue(request(self.info, "/v1/jobs", body, digest("scope"))["ok"])
+        headers = self.sent().kwargs["headers"]
+        _, challenge, nonce, _ = parse(headers["Authorization"])
+        self.assertEqual(headers[PARENT_HEADER], parent_proof(digest("scope"), "owner", challenge, nonce, "POST",
+                                                              "/v1/jobs", 3, 2))
+        self.assertNotIn("scope", str(self.connector.return_value.request.call_args_list))
+        self.assertNotIn(digest("scope"), str(self.connector.return_value.request.call_args_list))
+        request(self.info, "/v1/jobs", body)
+        self.assertNotIn(PARENT_HEADER, self.sent().kwargs["headers"])
 
     def test_a_listener_that_cannot_prove_the_verifier_is_not_believed(self):
         self.stream.getheader.side_effect = lambda name: "0" * 64

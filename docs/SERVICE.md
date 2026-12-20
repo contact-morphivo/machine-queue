@@ -134,7 +134,9 @@ omq --client alice wait 2
   values. Use an absolute executable path when environments differ. Recipe commands
   own their own directory and environment. The daemon never evaluates a shell string.
 - A synchronous nested `omq run` inherits a scoped parent handle, project and
-  principal. The daemon checks the process lineage and live generation. It charges
+  principal. It never sends the handle: it proves it with `X-OMQ-Parent` (see the
+  [HTTP reference](#http-reference)). The daemon checks that proof, the process
+  lineage and the live generation. It charges
   the root once, fits concurrent siblings into its allowance and rejects excess
   requests, dependencies, reviews, interactive or detached children and new
   exclusivity. Keep the parent alive while its children run.
@@ -407,6 +409,21 @@ including a refusal or a stale instance, carries `X-OMQ-Proof`: the same HMAC ov
 any reply without a valid `X-OMQ-Proof`, so a listener that took the port learns
 nothing it can reuse and is never believed. There is no bearer token. The
 `omq` CLI, the stdio MCP bridge, supervisors and the panel all do this.
+
+A nested submission (`POST /v1/jobs` with `"parent": {"ticket": T, "generation": G}`)
+also proves the scoped handle its parent's supervisor gave it in `OMQ_PARENT_HANDLE`.
+It never sends the handle or its digest. It adds
+
+```text
+X-OMQ-Parent: <hex>
+```
+
+an HMAC-SHA256 keyed with `sha256_hex(handle)`, which the daemon already stores in
+the parent's lease, over the lines `omq proof v1`, `parent`, the principal, the
+challenge and nonce of the same `Authorization`, the method, the request target,
+`T` and `G`. The spent challenge makes it single use, and it holds for that ticket
+and generation only. A body with `parent.handle`, a missing or wrong proof returns
+400 or 403. The daemon still requires the caller to descend from the parent's process.
 
 | Endpoint | Contract |
 | --- | --- |

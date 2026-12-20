@@ -3,7 +3,7 @@ from omq import CONFLICT, FORBIDDEN, Fault
 from omq.operations import edit, configure, submit, inventory, watch, GRACE_SECONDS
 from omq.store import Store
 from omq.leases import grant, scope
-from support import actor, host, clock, request
+from support import actor, host, clock, parent_proof, request
 
 
 class Operations(TestCase):
@@ -128,11 +128,17 @@ class Operations(TestCase):
         root.update(state="running", pid=42, born=101.2)
         self.store.save(root, "started", 100)
         self.store.put_lease(1, lease)
-        link = dict(ticket=1, generation=1, handle=scope(token))
+        link = dict(ticket=1, generation=1)
         body = request("child", client_pid=99, parent=link)
         with self.assertRaises(Fault):
             self.add("wrong", parent=link, detached=True)
-        child = submit(self.store, self.config, self.owner, body, self.now, related=lambda *a: True)
+        # A plain scope in the body is no longer a field, and no proof is no grant.
+        for refused, proof in [(dict(body, parent=dict(link, handle=scope(token))), parent_proof(scope(token))),
+                               (body, None)]:
+            with self.assertRaises(Fault):
+                submit(self.store, self.config, self.owner, refused, self.now, related=lambda *a: True, parent=proof)
+        child = submit(self.store, self.config, self.owner, body, self.now, related=lambda *a: True,
+                       parent=parent_proof(scope(token)))
         self.assertEqual(child["parent"], 1)
         with self.assertRaises(Fault):
             self.add("bad", parent=None)

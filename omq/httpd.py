@@ -38,7 +38,8 @@ def object_body(data):
 
 
 def local_request(server, headers):
-    for name in ("Host", "Authorization", "X-OMQ-Machine", "X-OMQ-Instance", "Content-Length", "Content-Type"):
+    for name in ("Host", "Authorization", proofs.PARENT_HEADER, "X-OMQ-Machine", "X-OMQ-Instance", "Content-Length",
+                 "Content-Type"):
         check(len(headers.get_all(name, [])) <= 1, "Duplicate headers")
     check(headers.get("Host") == f"{LOOPBACK}:{server.server_port}" and "Origin" not in headers,
           "Local client required", FORBIDDEN)
@@ -46,7 +47,7 @@ def local_request(server, headers):
 
 
 def authenticate_request(server, headers, method, target):
-    """The verifier the request proved and the proof for its reply. The credential never travels."""
+    """The verifier the request proved, the proof for its reply and any parent proof. No credential travels."""
     local_request(server, headers)
     identity, challenge, nonce, proof = proofs.parse(headers.get("Authorization"))
     # Take the challenge first: a wrong proof also spends it.
@@ -55,7 +56,9 @@ def authenticate_request(server, headers, method, target):
     check(fresh and verifier and proofs.same(proof, proofs.client_proof(verifier, identity, challenge, nonce,
                                                                         method, target)),
           "Invalid credentials", FORBIDDEN)
-    return verifier, proofs.server_proof(verifier, identity, challenge, nonce)
+    claim = headers.get(proofs.PARENT_HEADER)
+    parent = claim and proofs.Parent(claim, identity, challenge, nonce, method, target)
+    return verifier, proofs.server_proof(verifier, identity, challenge, nonce), parent
 
 
 def current(server, headers, route):
@@ -86,12 +89,12 @@ class Handler(BaseHTTPRequestHandler):
         if not write and self.path == proofs.CHALLENGE_PATH:
             local_request(self.server, self.headers)
             return HTTPStatus.OK, dict(challenge=self.server.challenges.issue())
-        key, self.proven = authenticate_request(self.server, self.headers, method, self.path)
+        key, self.proven, parent = authenticate_request(self.server, self.headers, method, self.path)
         current(self.server, self.headers, self.path)
         body = self._body() if write else None
         if self.path == "/mcp":
             return self._mcp(key, body)
-        result = self.server.api.request(self.path, key, body)
+        result = self.server.api.request(self.path, key, body, parent)
         if write and self.path.startswith("/api/"):
             return HTTPStatus.NO_CONTENT, None
         return HTTPStatus.OK, result

@@ -5,8 +5,8 @@ from pathlib import Path
 from unittest import TestCase
 from unittest.mock import patch, Mock
 
-from omq import EXIT_FAILURE, Fault
-from omq.cli import main, parser, submit_body, follow, dispatch, display, exit_status, bridge
+from omq import EXIT_FAILURE, Fault, digest
+from omq.cli import main, parser, submit_body, follow, dispatch, display, exit_status, bridge, nesting
 from support import host
 
 
@@ -65,7 +65,10 @@ class CommandLine(TestCase):
         body = submit_body(recipe, dict(OMQ_PARENT_TICKET="1", OMQ_PARENT_HANDLE="scoped",
                                         OMQ_PARENT_GENERATION="2", OMQ_PROJECT="myProject"))
         self.assertNotIn("argv", body)
-        self.assertEqual(body["parent"], dict(ticket=1, generation=2, handle="scoped"))
+        self.assertEqual(body["parent"], dict(ticket=1, generation=2))
+        self.assertNotIn("scoped", str(body))
+        self.assertEqual(nesting(dict(OMQ_PARENT_TICKET="1", OMQ_PARENT_HANDLE="scoped")), dict(parent=digest("scoped")))
+        self.assertEqual(nesting({}), {})
         self.assertEqual(body["project"], "myProject")
         self.assertTrue(body["client_pid"])
 

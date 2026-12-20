@@ -2,7 +2,7 @@
 import hmac
 import secrets
 from . import (CONFLICT, FORBIDDEN, LEASE_SECONDS, TOKEN_BYTES, canonical, check, digest,
-               integer, text, valid_secret)
+               integer)
 from .admission import cost, fits
 from .processes import lineage
 
@@ -41,10 +41,11 @@ def pulse(lease, clock, serial):
     _extend(lease, clock, serial)
 
 
-def nested(job, parent, lease, link, caller, clock, related=lineage):
+def nested(job, parent, lease, link, caller, clock, proof, related=lineage):
+    """`proof` must prove the child scope's stored digest for this ticket and grant. The scope never travels."""
     check(lease and not expired(lease, clock) and parent["state"] == "running", "Inactive parent", CONFLICT)
-    check(link.get("generation") == lease["generation"] and valid_secret(text(link.get("handle")), lease["nested"]),
-          "Invalid parent grant", FORBIDDEN)
+    check(link.get("generation") == lease["generation"] and proof is not None and
+          proof.proves(lease["nested"], parent["ticket"], lease["generation"]), "Invalid parent grant", FORBIDDEN)
     check(related(integer(caller, 1), parent["pid"], parent["born"]), "Not a descendant", FORBIDDEN)
     check(job["project_id"] == parent["project_id"] and job["actor"] == parent["actor"], "Wrong owner", FORBIDDEN)
     check(not job["depends"] and "review" not in job and not job["exclusive"],

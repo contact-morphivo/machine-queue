@@ -4,12 +4,17 @@ from unittest.mock import patch, Mock
 from http import HTTPStatus
 from types import SimpleNamespace
 import json
+import os
+
+import psutil
 
 from omq import LOOPBACK, REQUEST_LIMIT, Fault, digest
 from omq.config import read, private_write
 from omq.httpd import Handler, Server, serve, object_body, binding, authenticate_request
 from omq.api import Api
-from omq.proofs import CHALLENGE_PATH, CHALLENGE_SECONDS, HEADER, LEASE, Challenges, authorization, server_proof
+from omq.leases import scope
+from omq.proofs import (CHALLENGE_PATH, CHALLENGE_SECONDS, HEADER, LEASE, PARENT_HEADER, Challenges, authorization,
+                        parent_proof, server_proof)
 from support import request, service
 
 
@@ -29,15 +34,17 @@ class HTTP(TestCase):
 
     def sign(self, route, method="GET", identity=None, challenge=None):
         name, verifier = identity or self.identity
-        challenge = challenge or self.server.challenges.issue()
+        challenge = self.challenge = challenge or self.server.challenges.issue()
         self.expected = server_proof(verifier, name, challenge, "n" * 22)
         return authorization(verifier, name, challenge, "n" * 22, method, route)
 
-    def invoke(self, route, payload=None, headers=None, raw=None, identity=None):
+    def invoke(self, route, payload=None, headers=None, raw=None, identity=None, parent=None):
         data = raw if raw is not None else json.dumps(payload).encode() if payload is not None else b""
         method = "POST" if data else "GET"
         head = {"Content-Length": str(len(data)), **self.headers,
                 "Authorization": self.sign(route, method, identity), **(headers or {})}
+        if parent:
+            head[PARENT_HEADER] = parent(self.challenge)
         lines = [method + " " + route + " HTTP/1.1", *[k + ": " + v for k, v in head.items() if v is not None]]
         incoming = BytesIO(("\r\n".join(lines) + "\r\n\r\n").encode() + data)
         outgoing = bytearray()
@@ -137,6 +144,34 @@ class HTTP(TestCase):
                 self.assertEqual(self.invoke(route, body, identity=lease)[0], 403)
         # The lease verifier authenticates nothing outside the job channel, and a principal no job channel.
         self.assertEqual(self.invoke("/v1/jobs/1/heartbeat", dict(generation=1, serial=1))[0], 403)
+
+    def test_a_nested_submission_proves_its_parent_scope_for_this_exchange_only(self):
+        self.invoke("/v1/jobs", request(cores=2))
+        self.engine.step()
+        token = self.engine.launch.call_args.args[0]["token"]
+        here = dict(generation=1, pid=os.getpid(), born=psutil.Process().create_time())
+        self.assertEqual(self.invoke("/v1/jobs/1/start", here, identity=(LEASE, digest(token)))[0], 200)
+        link = dict(ticket=1, generation=1)
+
+        def child(key, ticket=1, generation=1, route="/v1/jobs", identity="owner"):
+            return lambda challenge: parent_proof(digest(key), identity, challenge, "n" * 22, "POST", route,
+                                                  ticket, generation)
+
+        def body(name):
+            return request(name, client_pid=os.getpid(), parent=link)
+        for forged in [None, child(token), child("guess"), child(scope(token), ticket=2), child(scope(token), generation=2),
+                       child(scope(token), route="/v1/jobs?x=1"), child(scope(token), identity="agent"),
+                       lambda challenge: "not a proof"]:
+            with self.subTest(forged=forged):
+                self.assertEqual(self.invoke("/v1/jobs", body("forged"), parent=forged)[0], 403)
+        self.assertEqual(self.invoke("/v1/jobs", request("plain", client_pid=os.getpid(),
+                                                         parent=dict(link, handle=scope(token))))[0], 400)
+        code, row = self.invoke("/v1/jobs", body("child"), parent=child(scope(token)))
+        self.assertEqual((code, row["parent"]), (200, 1))
+        self.assertEqual(self.reply[HEADER], self.expected)
+        # A proof seen on the wire is bound to its spent challenge and cannot nest another request.
+        seen = child(scope(token))(self.challenge)
+        self.assertEqual(self.invoke("/v1/jobs", body("again"), parent=lambda challenge: seen)[0], 403)
 
     def test_authenticated_mcp_on_one_listener_with_no_sse(self):
         body = {"jsonrpc":"2.0","id":4,"method":"ping"}

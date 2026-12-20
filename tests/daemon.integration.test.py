@@ -293,15 +293,21 @@ class Machine(unittest.TestCase):
         with self.assertRaisesRegex(Fault, "did not prove"):
             supervisor(self.home, dict(machine=read(self.home / "runtime.json")["machine"], ticket=1,
                                        generation=1, token="lease-secret"), "heartbeat", serial=1)
+        nested = dict(self.env, OMQ_PARENT_TICKET="1", OMQ_PARENT_GENERATION="1", OMQ_PARENT_HANDLE="scope-secret")
+        child = subprocess.run(self.cli + ["run", "--", *PYTHON, "-c", "print(1)"], capture_output=True, env=nested,
+                               timeout=LIMIT)
+        self.assertEqual(child.returncode, EXIT_FAILURE)
+        self.assertIn(b"did not prove", child.stderr)
         panel = subprocess.run(["node", "tests/panel.fixture.mjs", str(self.home), "read"], capture_output=True,
                                timeout=LIMIT, env=self.env)
         # The worker shows its usual offline state. It refused the listener's snapshot.
         self.assertNotEqual(panel.returncode, 0)
         self.assertIn(b"Disconnected", panel.stderr)
         tokens = [read(self.home / f"{name}.json")["token"] for name in ("owner", "panel", "orchestrator", "agent")]
-        tokens.append("lease-secret")
+        tokens += ["lease-secret", "scope-secret"]
         transcript = "\n".join(heard)
-        self.assertGreaterEqual(transcript.count("/v1/challenge"), 3)
+        self.assertGreaterEqual(transcript.count("/v1/challenge"), 4)
+        self.assertIn("X-OMQ-Parent", transcript)
         for secret in tokens:
             self.assertNotIn(secret, transcript)
             self.assertNotIn(digest(secret), transcript)

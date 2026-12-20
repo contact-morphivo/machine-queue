@@ -90,8 +90,10 @@ class Api:
             lease = self.store.lease(int(match[1]))
         return lease and lease["verifier"]
 
-    def request(self, uri, key, body=None):
-        """Serve a request that proved the stored verifier `key` of a principal or a lease."""
+    def request(self, uri, key, body=None, parent=None):
+        """Serve a request that proved the stored verifier `key` of a principal or a lease.
+
+        `parent` is the request's proof of a parent's child scope for a nested submission."""
         path, query = parse(uri)
         match = ITEM.fullmatch(path)
         if body is not None:
@@ -101,7 +103,7 @@ class Api:
         actor = identify(self.engine, key)
         if body is None:
             return self.read(actor, path, query)
-        return self.write(actor, path, body)
+        return self.write(actor, path, body, parent)
 
     def _signal(self, match, key, body):
         ticket = int(match[1])
@@ -159,13 +161,13 @@ class Api:
         self.store.backup(path)
         return dict(name=path.name)
 
-    def write(self, actor, path, body):
+    def write(self, actor, path, body, parent=None):
         if path == "/v1/agents":
             return issue(self.engine, actor, body)
         if path == "/v1/revoke":
             return retire(self.engine, actor, body)
         if path == "/v1/jobs":
-            return self.engine.mutate(actor, "submit", body)
+            return self.engine.mutate(actor, "submit", body, parent=parent)
         if path == "/v1/estimates":
             with self.store.lock:
                 return suggest(self.engine.config, actor, body, self.store.history())

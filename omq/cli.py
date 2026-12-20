@@ -10,7 +10,7 @@ import sys
 import time
 import uuid
 
-from . import EXIT_FAILURE, MODES, POLL_SECONDS, Fault, check
+from . import EXIT_FAILURE, MODES, POLL_SECONDS, Fault, check, digest
 from .attach import attach
 from .client import call, copy_page, exit_status
 from .config import initialize
@@ -154,9 +154,13 @@ def submit_body(opts, env):
         body.setdefault("project", env["OMQ_PROJECT"])
     if "OMQ_PARENT_TICKET" in env:
         body["client_pid"] = os.getpid()
-        body["parent"] = dict(ticket=int(env["OMQ_PARENT_TICKET"]), generation=int(env["OMQ_PARENT_GENERATION"]),
-                              handle=env["OMQ_PARENT_HANDLE"])
+        body["parent"] = dict(ticket=int(env["OMQ_PARENT_TICKET"]), generation=int(env["OMQ_PARENT_GENERATION"]))
     return body
+
+
+def nesting(env):
+    """The key of the parent proof: the digest of the child scope. The scope itself stays in this process."""
+    return dict(parent=digest(env["OMQ_PARENT_HANDLE"])) if "OMQ_PARENT_TICKET" in env else {}
 
 
 def display(value, out):
@@ -260,7 +264,7 @@ def _operate(opts, send):
 
 def dispatch(opts, send, out, err, env):
     if opts.op == "run":
-        ticket = send("/v1/jobs", submit_body(opts, env))["ticket"]
+        ticket = send("/v1/jobs", submit_body(opts, env), **nesting(env))["ticket"]
         if opts.detach:
             print(ticket, file=out)
             return 0
