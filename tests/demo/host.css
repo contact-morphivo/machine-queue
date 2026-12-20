@@ -1,0 +1,13 @@
+:root {
+  --orca-background: #fff;
+  --orca-foreground: #171d24;
+  --orca-border: #e1e4e9;
+  --orca-primary: #18191b;
+  --orca-primary-foreground: #fff;
+  --orca-font-sans: system-ui;
+  --orca-font-mono: ui-monospace;
+}
+#refresh, #customize, #modeBar .scope, #keep .actions, .editEstimate { display: none }
+:is(#mode, .estimate, .priority):disabled { opacity: 1; cursor: default }
+.estimate:disabled, .priority:disabled { color: var(--ink); background: none }
+.priority svg { display: none }

@@ -1,0 +1,464 @@
+* { box-sizing: border-box }
+:root {
+  --ink: var(--orca-foreground);
+  --quiet: color-mix(in srgb, var(--ink) 70%, var(--orca-background));
+  --hint: color-mix(in srgb, var(--ink) 60%, var(--orca-background));
+  --line: var(--orca-border);
+  --soft: color-mix(in srgb, var(--ink) 5%, var(--orca-background));
+  --blue: #1d5db6; --green: #067559; --amber: #98500a; --red: #bd283d;
+  --logical: #753bb5;
+  color-scheme: light;
+}
+:root.dark { color-scheme: dark; --blue: #8cbcff; --green: #5bd6af; --amber: #f0b666; --red: #ff858e }
+[hidden], :empty:is(p, .owner, #feedback, #problems) { display:none !important }
+body {
+  margin: 0; height: 100vh; display: flex; flex-direction: column; color: var(--ink);
+  background: var(--orca-background); font: 13px/1.45 var(--orca-font-sans), system-ui, sans-serif;
+  overflow-wrap: anywhere;
+}
+header, main { padding: 0 13px }
+header { border-bottom: 1px solid var(--line); padding-bottom: 10px }
+main { overflow: auto; overflow-anchor: none; padding-bottom: 18px }
+h1, h2, p { margin: 0 }
+h1 { font-size: 15px; letter-spacing: -.025em }
+h2, summary { font-size: 13px; font-weight: 650 }
+button, summary { cursor: pointer }
+button, input, select {
+  color: inherit; background: transparent; padding: 4px 7px; border: 0; border-radius: 6px;
+  font: inherit; font-weight: 550; overflow-wrap: anywhere;
+}
+button:disabled { cursor: default }
+button:enabled:hover { background: var(--soft); filter: brightness(.93) }
+button:focus-visible, summary:focus-visible, article:focus-visible, #workers>div:focus, input:focus {
+  outline: 2px solid var(--blue); outline-offset: -2px;
+}
+svg { width: 15px; height: 15px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round }
+.line, section h2, .legend, nav { display: flex; gap: 7px; align-items: center; flex-wrap: wrap }
+.heading { padding: 11px 0 9px }
+#stamp, .duration { margin-left: auto; font-size: 11px; font-variant-numeric: tabular-nums; color: var(--quiet) }
+.running .duration svg { color: var(--green) }
+.waiting .duration svg { color: var(--amber) }
+#refresh { display: grid; padding: 5px }
+#refresh:disabled { opacity: .6 }
+nav { background: var(--soft); border-radius: 8px; padding: 3px; gap: 3px }
+nav button { flex: 1 1 72px; min-height: 29px; font-size: 12px; color: var(--quiet) }
+nav [aria-pressed=true] {
+  background: var(--orca-background); color: var(--blue);
+  box-shadow: 0 1px 3px #0001, 0 0 0 1px var(--line);
+}
+#showReviews[data-problems]::after {
+  content: attr(data-problems); margin-left: 6px; padding: 1px 5px; background: var(--blue);
+  color: var(--orca-background); border-radius: 8px; font-size: 10px;
+}
+nav button.offline::before { content: "!"; color: var(--red); margin-right: 6px; font-weight: 800 }
+#machines { align-items: stretch }
+#machines button { display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 1px 5px;
+  min-width: 0; padding-inline: 4px }
+#machines .hostLabel { display: inline-flex; min-width: 0; align-items: center; justify-content: center;
+  --hand-size: 15px; --hand-gap: 4px; gap: var(--hand-gap) }
+#machines .hostLabel:has(.hand[hidden]) { padding-inline: calc((var(--hand-size) + var(--hand-gap)) / 2) }
+#machines .hostName { overflow: hidden; white-space: nowrap; text-overflow: ellipsis }
+#machines .hand { display: inline-flex; flex: none; color: var(--blue) }
+#machines .hand svg { width: var(--hand-size); height: var(--hand-size);
+  fill: color-mix(in srgb, currentColor 12%, transparent); stroke-width: 1.9 }
+#machines button.offline::before { margin: 0 }
+.flags, .flags>span { display: inline-flex; gap: 3px; align-items: center; flex: none; font-size: 11px }
+.flags>span { gap: 2px }
+.flags:not(:has(>span:not([hidden]))) { display: none }
+.flags svg { stroke-width: 2.2 }
+.humanFlag, .humanImpact, .humanTime { color: var(--blue) }
+.humanFlag { display: inline-flex; flex: none; align-items: center }
+.humanFlag svg { stroke-width: 2.2 }
+#machines .flags>span { padding: 2px 4px; background: color-mix(in srgb, currentColor 9%, transparent); border-radius: 5px }
+#machines .flags svg { width: 13px; height: 13px }
+.jobHeading .flags { margin-left: auto; height: 22px; cursor: help }
+#machines .reading { flex: none; gap: 3px; min-width: 51px; justify-content: center;
+  font-size: 11px; font-variant-numeric: tabular-nums; white-space: nowrap }
+#machines .reading svg { width: 12px; height: 12px }
+#status, .legend, p, .owner, #workers, code { font-size: 11.5px; color: var(--quiet) }
+#status { margin-top: 8px; font-variant-numeric: tabular-nums }
+.stateLine { position: relative; display: grid; grid-template-columns: auto minmax(0, 1fr);
+  gap: 6px; align-items: center }
+#state { font-weight: 550 }
+#navigation { min-width: 0; color: var(--hint); text-align: right; white-space: nowrap;
+  overflow: hidden; text-overflow: ellipsis; font-size: 11px }
+#navigation[tabindex="0"] { color: var(--amber); cursor: help }
+#navigation[tabindex="0"]:is(:hover, :focus-visible) {
+  position: absolute; z-index: 1; inset: 0 0 auto auto; max-width: 100%; padding: 5px 8px;
+  white-space: normal; text-align: left; background: var(--orca-background);
+  border: 1px solid var(--line); border-radius: 6px; box-shadow: 0 2px 6px #0001
+}
+.capacity { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(126px, 100%), 1fr)); gap: 4px 12px; margin-top: 6px }
+.capacity b { color: var(--ink); margin-right: 2px; font-weight: 600 }
+.capacity .asset { min-width: 0 }
+.capacity span span { overflow-wrap: normal }
+.icons { width: 0; height: 0; position: absolute }
+#connection { display: grid; padding: 3px; border-radius: 6px }
+#connection svg { width: 18px; height: 18px; stroke-width: 2.2 }
+#connection:not(.cycle) .slash { display: none }
+#connection.retrying { color: var(--quiet) }
+#connection.cycle { background: color-mix(in srgb, currentColor 12%, transparent) }
+#connection:focus-visible { outline: 2px solid var(--blue) }
+#feedback { margin-top: 9px; font-size: 12px; color: var(--blue) }
+#sections { margin-top: 9px; padding: 0; gap: 5px; background: none }
+#sections button { flex: 1 1 auto; padding: 3px 4px; min-height: 25px; font-size: 11.5px }
+#sections [aria-pressed=true] { background: color-mix(in srgb, var(--blue) 9%, transparent); box-shadow: none }
+#modeBar { border-bottom: 1px solid var(--line); padding-block: 9px }
+.modeLine { justify-content: space-between }
+#mode { max-width: 62%; width: auto; margin: 0; padding: 4px; font-size: 11.5px; color: var(--blue) }
+#mode:disabled { color: var(--quiet) }
+#upgradeMode { margin: 5px 0 0 }
+.scope { display: flex; align-items: center; gap: 5px; color: var(--quiet); margin-top: 6px; cursor: pointer }
+.scope input { margin: 0; padding: 0; width: auto; accent-color: var(--blue) }
+#modeDraft, #past, #inbox { margin-top: 9px }
+#modeDraft .actions { margin-top: 6px }
+#modeApply, #keepSave { background: var(--orca-primary); color: var(--orca-primary-foreground) }
+#keepSave:disabled { opacity: .5 }
+#headroom { margin-top: 9px }
+#headroom summary { font-size: 12px }
+#kept { color: var(--quiet); display: inline-block; margin-left: 5px; font-variant-numeric: tabular-nums }
+.runtimeAlert { font-size: 11.5px; font-weight: 600; font-variant-numeric: tabular-nums }
+.runtimeAlert.late { color: var(--red) }
+#inbox .openWorker, #inbox .showTicket { display: block; color: var(--blue); margin-top: 5px; font-size: 12px; padding: 3px 0; text-align: left }
+#past article p, #inbox article p { margin-top: 4px }
+#historyList>p, #inbox>p { color: var(--hint); margin: 18px 0; text-align: center }
+#historyStats { padding: 11px 12px; background: var(--soft); border-radius: 9px; margin-bottom: 12px }
+#historyStats dl { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); align-items: end; gap: 7px; margin: 9px 0 2px }
+#historyStats dt, #historyStats p, .trendAxis { font-size: 11px; color: var(--quiet) }
+#historyStats dd { margin: 2px 0; font-size: 15px; font-weight: 630; font-variant-numeric: tabular-nums }
+#historyStats p { margin-top: 6px }
+#historyStats h2:not(:first-child) { margin-top: 11px; padding-top: 10px; border-top: 1px solid var(--line) }
+.trend { display: flex; align-items: end; gap: 3px; height: 36px; margin: 8px 0 3px }
+.trend span { flex: 1; background: var(--green); border-radius: 2px 2px 0 0; min-height: 2px }
+.trend .idle { background: var(--line) }
+.trendAxis { display: flex; justify-content: space-between }
+#past .outcome { font-weight: 600; font-size: 11.5px }
+#past time { margin-left: auto; color: var(--quiet); font-size: 11px }
+#past strong, #inbox strong { display: block; margin-top: 4px }
+.attempt { color: var(--amber) }
+.comparison { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: 5px;
+  margin-block: 6px; background: var(--soft); border-radius: 6px; padding: 6px 8px; font-size: 11px }
+.comparison strong { display: block; font-size: 12px; color: var(--ink); font-variant-numeric: tabular-nums }
+.comparison .deltaTime.late { color: var(--red) }
+.comparison .timeSource { grid-column: 1 / -1; color: var(--hint); font-size: 11px }
+#exclusiveInfo, #firstShared { font-variant-numeric: tabular-nums; margin-top: 6px; font-size: 12px }
+#exclusiveSummary { font-size: inherit; font-weight: 500; color: var(--quiet) }
+#exclusiveHelp, #longBatch p { margin-top: 5px }
+#longBatch { color: var(--quiet) }
+#longBatch span:last-child { display: block }
+#nextTickets button, #longBatch button { color: var(--blue); background: var(--soft); margin: 2px; padding: 2px 5px }
+.active, .running h2, .running .number { color: var(--green) }
+.pending, .waiting h2, .waiting .number, .reason { color: var(--amber) }
+.cycle, #validation, #timeError, #feedback.cycle { color: var(--red) }
+.asset { display: inline-flex; gap: 4px; align-items: center }
+.asset svg { width: 14px; height: 14px; flex: none }
+.resources { display: flex; flex-wrap: wrap; gap: 5px 10px; font-size: 11px; color: var(--quiet); margin-top: 6px }
+.jobDetails .mode { color: var(--ink) }
+.reservation { font-weight: 600 }
+.missing h2, .missing .number { color: var(--red) }
+.missing .reason { color: var(--red) }
+#priority { margin-top: 7px; padding-top: 7px; border-top: 1px solid var(--line); gap: 0 }
+#value { font-size: 11.5px; margin: 0; width: auto; max-width: 44%; min-width: 64px;
+  padding: 2px 6px; border-color: var(--blue); color: var(--blue); cursor: pointer }
+#priority .line { justify-content: flex-end }
+#priority button { font-size: 12px; padding: 5px 7px }
+#summary { font-size: 11px }
+#value:focus-visible { outline: 2px solid var(--blue) }
+.wait { margin-top: 5px; font-size: 11.5px }
+.help { height: 16px; width: 16px; padding: 0; margin-left: 5px; color: var(--quiet); font-size: 10px;
+  border: 1px solid currentColor; border-radius: 50%; line-height: 1 }
+.help[aria-expanded=true] { color: var(--blue) }
+.progress { color: var(--green); font-size: 11px; margin-top: 6px }
+progress { display: block; width: 100%; margin-top: 3px; height: 5px; accent-color: var(--green) }
+#timeline { border-bottom: 1px solid var(--line); padding-bottom: 10px; --axis-gap: 5px }
+#bars { margin: 7px 0 5px }
+#timeline { --ticket: 96px; --duration: 82px; --time-inset: 3px; container: timeline / inline-size }
+#scheduleGap { white-space: pre-line; line-height: 1.45; margin: 0 0 6px }
+.timelineCounts { display: flex; flex-wrap: wrap; gap: 4px 14px; font-size: 11px }
+.timelineCounts b { margin-left: 2px; font-variant-numeric: tabular-nums }
+#timeline:has(.ticket .humanFlag:not([hidden])) :is(#scale, #bars) { --ticket: 114px }
+#timeline:has(.flags>span:not([hidden])) :is(#scale, #bars) { --duration: 98px }
+#scale { position: relative; display: grid; grid-template-columns: minmax(0, 1fr); align-items: end;
+  font-size: 10px; color: var(--quiet); font-variant-numeric: tabular-nums;
+  margin: 8px var(--axis-end) 0 var(--axis-start); --tick: 7px; padding-bottom: var(--tick) }
+#scale::before { content: ""; position: absolute; inset: auto 0 0; height: var(--tick);
+  border: 1px solid var(--hint); border-top: 0 }
+#scale .begin, #scale .finish { grid-area: 1 / 1; display: grid; text-align: center;
+  max-width: calc(100% - var(--axis-gap)); line-height: 14px }
+#scale .begin { justify-self: start; transform: translateX(-50%) }
+#scale .finish { justify-self: end; transform: translateX(50%) }
+#startLabel, #horizon { color: var(--ink); font-weight: 550 }
+#cursorLabel { grid-row: 2; grid-column: 1; justify-self: start; position: relative; left: calc(100% * var(--now-ratio)); transform: translateX(-50%);
+  white-space: nowrap; padding-inline: 3px; font-size: 11px; background: var(--orca-background) }
+#timeline[data-now=""] #cursorLabel { transform: translateX(calc(-100% * var(--now-ratio))) }
+#estimateColumn { grid-area: 2 / 1; display: grid; justify-self: end; position: relative;
+  left: calc(var(--axis-end) - var(--time-inset)); text-align: right; line-height: 12px; white-space: nowrap }
+#estimateColumn b { color: var(--ink); font-weight: 600 }
+#scale::after { content: ""; position: absolute; bottom: 0; height: 6px;
+  left: calc(100% * var(--now-ratio)); border-left: 1px solid var(--blue) }
+#bars .interval { display: grid; grid-template-columns: var(--ticket) minmax(0, 1fr) var(--duration);
+  column-gap: var(--axis-gap); align-items: center; min-height: 28px; font-size: 11px }
+#scale, #bars { --axis-start: calc(var(--ticket) + var(--axis-gap)); --axis-end: calc(var(--duration) + var(--axis-gap)) }
+#bars { position: relative; --axis-width: calc(100% - var(--axis-start) - var(--axis-end)) }
+#bars { --now-x: calc(var(--axis-start) + var(--axis-width) * var(--now-ratio)) }
+#timeline:not([data-now=""]) #cursorLabel { color: var(--blue); font-weight: 700 }
+#timeline:not([data-now=""]) #bars::before, #timeline:not([data-now=""]) #bars::after {
+  content: ""; pointer-events: none; position: absolute; left: var(--now-x); transform: translateX(-50%); z-index: 1;
+}
+#bars::before { top: -4px; bottom: 0; width: 1px; background: var(--blue) }
+#bars::after { top: -5px; border: 4px solid transparent; border-top: 6px solid var(--blue) }
+.elapsed { color: var(--quiet); font-variant-numeric: tabular-nums }
+#bars .interval button { padding: 3px var(--time-inset); font-variant-numeric: tabular-nums }
+#bars .ticket { text-align: left; font-family: var(--orca-font-mono), monospace; white-space: nowrap;
+  flex-wrap: wrap; gap: 1px 3px }
+#bars .ticket::after { content: attr(data-points); margin-left: auto; font-size: 10.5px; font-weight: 550;
+  line-height: 16px; color: var(--quiet); background: var(--soft); border-radius: 4px; padding-inline: 3px }
+@container timeline (width >= 350px) {
+  #scale, #bars { --ticket: 132px }
+  #timeline:has(.ticket .humanFlag:not([hidden])) :is(#scale, #bars) { --ticket: 150px }
+  #bars .ticket[data-points="0"]::after { content: attr(data-priority); font-family: var(--orca-font-sans), sans-serif;
+    font-size: 10px; overflow: hidden; text-overflow: ellipsis; max-width: 51px }
+}
+#bars .ticket::before { content: ""; flex: none; width: 5px; height: 5px; border: solid var(--quiet);
+  border-width: 1.5px 1.5px 0 0; transform: rotate(45deg); margin-right: 3px }
+#bars .ticket[aria-expanded=true]::before { transform: translateY(-1px) rotate(135deg) }
+.timeCell { display: flex; align-items: center; justify-content: flex-end; gap: 2px }
+.timeCell .flags { margin-right: auto; cursor: help }
+#bars .interval:not(:has(.ticket[aria-expanded=true])) :is(.actual,.humanTime) { display: none }
+#bars .estimate { color: var(--blue); text-align: right; display: grid; justify-items: end; gap: 1px; min-width: 0 }
+#bars .estimate small { color: var(--quiet); font-size: 10px; white-space: normal; overflow-wrap: anywhere }
+#bars .estimate small:empty { display: none }
+#queueRange { margin: 7px 0 0; font-variant-numeric: tabular-nums }
+#bars .estimate:disabled { color: var(--quiet) }
+.track { position: relative; height: 8px; border-radius: 3px; background: var(--soft) }
+.track i { display: block; position: absolute; inset-block: 0; border-radius: 2px }
+.track .band { inset-block: -2px; background: color-mix(in srgb, currentColor 14%, transparent);
+  border-inline: 1px solid color-mix(in srgb, currentColor 55%, transparent); pointer-events: none }
+.spent { background: currentColor }
+.over { background: var(--red); border-left: 1px solid var(--orca-background) }
+.actual { grid-column: 1 / -1; color: var(--quiet); font-variant-numeric: tabular-nums }
+.actual.late { color: var(--red) }
+.humanTime { grid-column: 1 / -1; font-size: 11px }
+#bars :is(.actual,.humanTime) { margin-inline: 1px; padding: 5px 10px 0 }
+#bars article:has(.ticket[aria-expanded=true]) .interval { min-height: 28px; grid-template-rows: minmax(28px, auto) }
+#bars :is(.actual,.elapsed,.humanTime) { position: relative; z-index: 2; background-color: var(--orca-background) }
+@keyframes working { to { background-position: 14px 0 } }
+@media (prefers-reduced-motion: no-preference) {
+  .live .track :is(.spent,.over) {
+    background-image: linear-gradient(115deg, transparent 38%, #ffffff59 38% 56%, transparent 56%);
+    background-size: 14px 100%; animation: working 1.15s linear infinite
+  }
+}
+@container timeline (width < 300px) {
+  #scale, #bars { --ticket: 88px; --duration: 64px; --time-inset: 1px }
+  #timeline:has(.ticket .humanFlag:not([hidden])) :is(#scale, #bars) { --ticket: 105px }
+  #timeline:has(.flags>span:not([hidden])) :is(#scale, #bars) { --duration: 78px }
+  #bars .interval button { font-size: 10.5px }
+  #bars .ticket::after { padding-inline: 2px }
+}
+.projected { background: color-mix(in srgb, currentColor 25%, transparent); border: 1px dashed currentColor }
+.observed .elapsed { position: relative; padding-bottom: 5px; color: inherit }
+.observed .elapsed::before, .observed .elapsed::after {
+  content: ""; height: 4px; position: absolute; right: 0; bottom: 0; border-radius: 2px;
+}
+.observed .elapsed::before { width: 100%; background: var(--soft) }
+.observed .elapsed::after { width: var(--extent); background: currentColor; opacity: .8 }
+#projection { font-size: 11px }
+#eta { margin-left: 5px }
+#state:before, section h2:before {
+  content: ""; display: inline-block; vertical-align: 1px; border-radius: 50%; width: 7px; height: 7px; background: currentColor;
+}
+#state:before { margin-right: 5px }
+section, details, #problems { margin-top: 13px }
+#problems button { text-align: left; width: 100%; padding: 7px 9px; margin-bottom: 3px; font-size: 12px }
+#problems button, #graph button, .priority:enabled, #workers button {
+  background: color-mix(in srgb, currentColor 9%, transparent);
+}
+section h2 span, summary span { color: var(--quiet); font-size: 11px; font-weight: 550 }
+article { border: 1px solid var(--line); border-radius: 8px; padding: 9px 10px; margin-top: 6px; scroll-margin: 9px }
+.number, code { font-family: var(--orca-font-mono), monospace }
+.number { font-weight: 700; padding: 1px 0 }
+.number:enabled:hover { text-decoration: underline }
+.number, .kind, .priority, .owner button { font-size: 11.5px }
+.kind, .priority { color: var(--quiet) }
+.priority { display: inline-flex; align-items:center; gap: 4px; padding: 2px 6px }
+.priority:disabled { padding-right: 0 }
+.priority:disabled svg { display: none }
+.priority svg { width: 12px; height: 12px }
+.priority:enabled, .owner button, #workers button { color: var(--blue) }
+#overview article { cursor: pointer; padding-block: 7px }
+#overview article:hover { border-color: color-mix(in srgb, var(--blue) 40%, var(--line)) }
+#overview #bars article { padding: 0; margin-top: 0; border: 0 }
+#bars article:hover { background-color: var(--soft) }
+#bars .jobBody { position: relative; z-index: 2; background: var(--orca-background); padding: 8px 10px;
+  margin: 0 1px 5px; border-radius: 0 0 7px 7px; border-bottom: 1px solid var(--blue); cursor: auto }
+#bars .jobBody .label { cursor: pointer }
+.jobHeading { display: flex; align-items: flex-start; gap: 5px; margin-bottom: 4px }
+.jobHeading .disclosure { display: grid; place-items: center; flex: none; padding: 0; width: 20px; height: 22px;
+  margin-left: -3px; color: var(--quiet) }
+.jobHeading .disclosure svg { stroke-width: 2.2 }
+.jobHeading .disclosure[aria-expanded=true] svg { transform: rotate(90deg) }
+.label { position: relative; min-width: 0; padding: 2px 0; font-size: 13px; line-height: 18px; font-weight: 600; text-align: left }
+.jobHeading .disclosure[aria-expanded=false]+.label { overflow: hidden; white-space: nowrap; text-overflow: ellipsis }
+.label.linked { padding-right: 15px }
+.label.linked:is(:hover, :focus-visible) { text-decoration: underline; color: var(--blue) }
+.label.linked::after { position: absolute; right: 0; content: '↗'; color: var(--blue); font-size: 12px }
+.compactMode { color: var(--quiet) }
+.compactMode span { display: none }
+.jobDetails { border-top: 1px solid var(--line); margin-top: 7px; padding-top: 7px; font-size: 11.5px; cursor: auto }
+.jobDetails .line { gap: 5px 12px }
+.jobDescription { color: var(--ink); font-size: 12px; line-height: 1.45; overflow-wrap: anywhere }
+.jobDetails .jobDescription { margin: 0 0 6px }
+#overview .number:disabled { pointer-events: none }
+article p, .owner { margin-top: 4px }
+.owner button { padding: 0; text-align: left; display: block }
+.owner button span { display: block; color: var(--quiet); font-weight: 400 }
+#workspaceLookup {
+  color: var(--ink); background: var(--orca-background); padding: 14px; border: 1px solid var(--line);
+  border-radius: 10px; width: min(340px, calc(100% - 24px)); margin: auto; overflow-wrap: anywhere
+}
+#workspaceLookup[open] { display: grid; gap: 10px }
+#workspaceLookup::backdrop { background: color-mix(in srgb, var(--ink) 12%, transparent) }
+#workspaceLookup p { margin: 0; line-height: 1.45 }
+#workspaceLookup .actions { flex-wrap: wrap }
+#copyWorkspace { background: var(--blue); color: var(--orca-background) }
+.owner button:disabled, #workers button:disabled { color: var(--quiet) }
+#dependencies { border-bottom: 1px solid var(--line); padding-bottom: 4px }
+.legend { gap: 12px; margin: 5px 0 }
+#graphTabs { margin-top: 6px }
+#graphTabs button { min-height: 23px; font-size: 11.5px; padding: 2px 6px }
+#projectedLegend:not([hidden]) ~ span { display: none }
+#graph.forecast>svg { color: var(--blue) }
+.legend span::before { content: ""; display: inline-block; width: 18px; border-top: 1.5px solid currentColor; vertical-align: middle; margin-right: 5px }
+.legend span:last-of-type::before { border-top-style: dashed }
+#allLinks, #graphFit { font-size: 11px; padding: 2px 4px; color: var(--blue); margin-left: auto }
+#allLinks[aria-pressed=true] { background: color-mix(in srgb, currentColor 12%, transparent) }
+#graph { display: flex; align-items: flex-start; overflow: auto; overflow-anchor: none; padding: 0 8px }
+#grip { display: grid; place-items: center; height: 15px; cursor: ns-resize; touch-action: none; user-select: none }
+#grip::before { content: ""; height: 3px; width: 42px; border-radius: 2px; background: var(--line) }
+#grip:hover::before, #grip:focus-visible::before, #grip:active::before { background: var(--blue) }
+#graph>div { display: grid; flex: 1 1 auto; min-width: 112px; align-items: center; container: nodes / inline-size }
+#graph button {
+  position: relative; padding-inline: 28px 7px;
+  white-space: pre; overflow: hidden; text-overflow: ellipsis; font-size: 11.5px;
+  border: 1px solid color-mix(in srgb, currentColor 28%, transparent);
+}
+#graph button>svg, #graph .humanFlag { position: absolute; left: 7px; top: 50%; transform: translateY(-50%) }
+#graph .humanFlag { left: 26px }
+#graph button:has(.humanFlag:not([hidden])) { padding-left: 46px }
+@container nodes (min-width: 196px) {
+  #graph button { display: flex; gap: 8px; align-items: center; text-align: left; min-width: 0 }
+  #graph button .graphKind { display: none }
+  #graph button::after { content: attr(data-caption); overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-weight: 500 }
+}
+#graph>svg { width: auto; height: auto; flex: none; color: var(--quiet); overflow: visible; stroke-width: 1.6 }
+#graph .cycle { stroke-width: 2.2 }
+#graph .dim { opacity: .33 }
+#graph button:focus-visible, #overview article:focus-visible { outline: 1px dashed var(--blue); outline-offset: -4px }
+#graph button:focus-visible { opacity: 1 }
+#graph g.lit { stroke-width: 2.5 }
+:root.dark { --logical: #cea1ff; --hint: color-mix(in srgb, var(--ink) 54%, var(--orca-background)) }
+.legend .logical, #graph g.logical:not(.cycle) { color: var(--logical) }
+#graph g.lit:not(.cycle, .logical) { color: var(--blue) }
+#linkSpace { height: 32px; display: flex; align-items: center; font-size: 11px; overflow-x: auto; overflow-y: hidden }
+#linkSpace>span, #projectedLegend, #projection, #editHelp, #hintSource, .helpText, .hint {
+  color: var(--hint); font-size: 11px; font-weight: 400;
+}
+#links:not([hidden])+span { display: none }
+#links { display: flex; gap: 9px; align-items: center; white-space: nowrap; flex-shrink: 0 }
+#links button { flex-shrink: 0 }
+#graph button[aria-pressed=true], #overview article:has(.disclosure[aria-expanded=true]) {
+  border-color: var(--blue);
+  box-shadow: inset 0 0 0 1px var(--blue);
+  background: color-mix(in srgb, var(--blue) 8%, var(--orca-background));
+}
+#links button { font-size: inherit; padding: 2px 4px; background: var(--soft); color: var(--blue) }
+#links .clear { color: var(--quiet); font-size: 15px; line-height: 1; width: 22px; height: 22px }
+#assignments { border-top: 1px solid var(--line); padding-top: 11px }
+#workers>div { padding: 7px 3px; display:flex; align-items:center; flex-wrap:wrap; gap: 3px 8px }
+#workers>div+div { border-top: 1px solid var(--line) }
+#workers strong { color: var(--ink) }
+#workers button { padding: 2px 5px }
+#workersError { margin-top: 5px }
+.editEstimate { color: var(--blue); font-size: 11.5px; padding: 3px 0; margin-top: 3px }
+.manualTools { margin-top: 6px }
+.manualTools:has(.endCheck:not([hidden])) .endManual { display: none }
+.endManual, .confirmEnd { color: var(--red); border: 1px solid color-mix(in srgb, currentColor 50%, transparent) }
+.endManual:disabled { display: none }
+.endCheck { padding: 9px; border-radius: 7px; background: var(--orca-background); border: 1px solid var(--line) }
+.endQuestion { font-size: 12px; color: var(--ink) }
+.endWarning { margin: 4px 0 9px; color: var(--quiet) }
+.endCheck .confirmEnd { background: color-mix(in srgb, var(--red) 10%, transparent) }
+.endStatus:not(:empty) { margin-top: 5px }
+.pairEditor { padding: 10px; margin-block: 6px; border-radius: 8px; background: var(--soft); gap: 7px }
+.pairEditor fieldset { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; padding: 0; border: 0; margin: 0; min-width: 0 }
+#estimate legend { padding: 0 0 6px; font-size: 12px }
+#marginUnit { width: 100%; min-width: 0 }
+#marginFields:has(input:disabled) label:first-of-type, #marginHelp { grid-column: 1 / -1 }
+#marginSettings .marginRow {
+  display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px 10px;
+  padding: 0; border: 0; margin: 10px 0 0; min-width: 0;
+}
+.marginRow legend { font-weight: 600; padding: 0; margin-bottom: 5px }
+.marginRow label { font-size: 12px; color: var(--quiet) }
+#preferences .marginRow input { margin-top: 4px }
+#preferences .marginRow .hint { grid-column: 1 / -1; margin: 0; font-size: 11px }
+.pairEditor label { color: var(--quiet); font-size: 11px }
+.pairEditor input { background: var(--orca-background); font-variant-numeric: tabular-nums; min-width: 0; color: var(--orca-foreground) }
+#estimate p:empty { display: none }
+form { display: grid; gap: 12px }
+#subject, #validation, label { font-size: 12px }
+input, select { display: block; width: 100%; margin-top: 5px; border: 1px solid var(--line); padding: 7px }
+select { background: var(--orca-background); color: var(--ink) }
+.actions { justify-content: flex-end; gap: 8px }
+.actions button { padding: 6px 10px; font-size: 12px }
+#confirm, #applyTime { color: var(--orca-primary-foreground); background: var(--orca-primary) }
+#confirm:disabled, #applyTime:disabled { opacity: .6 }
+#clearTime { margin-right: auto; color: var(--red) }
+@media (max-width: 375px) {
+  #machines button { position: relative; padding-inline: 2px; column-gap: 3px; align-content: center }
+  #machines .hostLabel { flex-basis: 100% }
+  #machines .flags>span { padding: 1px 2px; gap: 1px }
+  #machines button.offline::before { position: absolute; top: 3px; left: 3px }
+}
+@media (max-width: 305px) {
+  header, main { padding-inline: 8px }
+  #kept { display: block; margin-left: 13px }
+  #mode { max-width: 100% }
+  .line { gap: 5px }
+  article { padding: 8px }
+}
+
+/* Settings use a page within the panel so the queue keeps its scroll position. */
+#customize { display: grid; padding: 5px }
+#preferences {
+  color: var(--ink); background: var(--orca-background); padding: 0; border: 0; margin: 0 auto;
+  width: 100%; max-width: 100%; max-height: 100%; height: 100%; overscroll-behavior: contain;
+}
+#preferences::backdrop { background: transparent }
+#preferenceForm { height: 100%; grid-template-rows: auto minmax(0, 1fr) auto; gap: 0 }
+#prefsTitle, #preferences footer { padding: 12px 14px }
+#prefsTitle { border-bottom: 1px solid var(--line) }
+#preferences footer { border-top: 1px solid var(--line) }
+#preferenceFields { padding: 0 14px; min-width: 0; margin: 0; border: 0; overflow: auto }
+#preferences section, #preferences details { padding-block: 14px; margin: 0; border-bottom: 1px solid var(--line) }
+#preferences details { border: 0 }
+#preferences h2 { margin: 0 }
+#preferences h2::before { display: none }
+#preferences p, .prefHead { color: var(--quiet); font-size: 12px; margin: 4px 0 10px }
+.prefRow { display: grid; grid-template-columns: minmax(0, 1fr) minmax(68px, 30%) 26px; align-items: center; gap: 6px; margin-bottom: 5px }
+#preferences input { min-width: 0; font-size: 12px; margin-top: 0 }
+#preferences :is(#reminderMinutes,#waitWarningMinutes) { margin-top: 5px }
+#waitWarningMinutes:disabled { opacity: .55 }
+#preferences #reminderStatus { color: var(--amber); margin-bottom: 0 }
+#preferences #reminderStamp { white-space: pre-line; margin-bottom: 0; font-size: 11px }
+#preferences button { font-size: 12px }
+#preferences .prefRow button { color: var(--quiet); font-size: 16px; padding: 2px }
+#preferences .prefRow button:hover { color: var(--red) }
+#resetLevels { margin-left: auto; color: var(--quiet) }
+#addLevel { color: var(--blue); padding-left: 0 }
+#savePreferences { background: var(--orca-primary); color: var(--orca-primary-foreground) }
+#savePreferences:disabled { opacity: .6 }
+#preferences #preferenceError { margin-top: 0; color: var(--red) }
+.prefPorts { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px }
+#preferences .prefPorts input { margin-top: 5px }

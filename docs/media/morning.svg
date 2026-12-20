@@ -1,0 +1,49 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1040" height="372" viewBox="0 0 1040 372" role="img" aria-labelledby="title description">
+  <title id="title">Two shared jobs and one exclusive benchmark</title>
+  <desc id="description">Build and test start at nine. The test finishes three minutes later and the build after eight minutes. The benchmark starts at 09:08, was expected to finish at 09:14 and finishes at 09:18.</desc>
+  <defs>
+    <pattern id="extra" width="9" height="9" patternUnits="userSpaceOnUse" patternTransform="rotate(32)">
+      <rect width="9" height="9" fill="#ffcc78"/>
+      <path d="M1 0v9" stroke="#e1a34b" stroke-width="3"/>
+    </pattern>
+    <linearGradient id="slate" x1="0" x2="1" y1="0" y2="1">
+      <stop stop-color="#0e202e"/><stop offset="1" stop-color="#112c33"/>
+    </linearGradient>
+  </defs>
+  <rect width="1040" height="372" rx="18" fill="url(#slate)"/>
+  <g font-family="-apple-system, BlinkMacSystemFont, Segoe UI, sans-serif">
+    <text x="34" y="46" font-size="25" font-weight="650" fill="#f3f9ff">One workstation, three requests</text>
+    <text x="1004" y="44" text-anchor="end" font-size="17" fill="#acd2d7">8 threads available to the queue</text>
+    <g fill="#c1d7de" text-anchor="middle" font-size="16" style="font-variant-numeric:tabular-nums">
+      <text x="269" y="88">09:00</text><text x="383" y="88">09:03</text><text x="573" y="88">09:08</text>
+      <text x="801" y="88">09:14</text><text x="953" y="88">09:18</text>
+    </g>
+    <path d="M269 101v196m114-196v196m190-196v196m228-196v196m152-196v196" stroke="#3b5560" stroke-dasharray="4 5"/>
+    <g font-size="18" fill="#f5f8fc" font-weight="600">
+      <text x="34" y="137">41 · Build libraries</text>
+      <text x="34" y="204">42 · Check sample data</text>
+      <text x="34" y="271">43 · Frame time</text>
+    </g>
+    <rect x="269" y="110" width="304" height="41" rx="7" fill="#63dfbf"/>
+    <rect x="269" y="177" width="114" height="41" rx="7" fill="#63dfbf"/>
+    <path d="M269 265h294" stroke="#a2c2cd" stroke-width="1.5" stroke-dasharray="5 6"/>
+    <text x="415" y="254" font-size="15" fill="#bfd6df" text-anchor="middle">Waiting for both jobs</text>
+    <rect x="573" y="244" width="380" height="41" rx="7" fill="url(#extra)"/>
+    <path d="M580 244h221v41H580a7 7 0 0 1-7-7v-27a7 7 0 0 1 7-7" fill="#ffcc78"/>
+    <g font-size="16" font-weight="650" fill="#10272d" text-anchor="middle">
+      <text x="421" y="136">6 threads · 8 min</text>
+      <text x="326" y="203">2 threads</text>
+      <text x="687" y="270">Exclusive · 6 min planned</text>
+      <text x="877" y="270">+4 min</text>
+    </g>
+    <path d="M801 238v53" stroke="#fdf2d9" stroke-width="2"/>
+    <path d="M34 307h970" stroke="#405966"/>
+    <rect x="34" y="331" width="15" height="15" rx="3" fill="#63dfbf"/>
+    <rect x="178" y="331" width="15" height="15" rx="3" fill="#ffcc78"/>
+    <rect x="336" y="331" width="15" height="15" rx="3" fill="url(#extra)"/>
+    <g font-size="16" fill="#deebed">
+      <text x="58" y="344">Shared</text><text x="202" y="344">Exclusive</text><text x="360" y="344">Beyond initial estimate</text>
+      <text x="1004" y="344" text-anchor="end" fill="#fdfefe" font-weight="600">14 min planned · 18 min actual</text>
+    </g>
+  </g>
+</svg>

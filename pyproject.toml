@@ -1,0 +1,23 @@
+[build-system]
+requires = ["setuptools>=77.0.3"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "orca-machine-queue"
+version = "0.2.0"
+description = "Local resource scheduler with a SQLite-backed supervisor, CLI and MCP"
+license = "MIT"
+license-files = ["LICENSE"]
+requires-python = ">=3.9"
+dependencies = ["psutil==7.2.2", "pywin32==311; sys_platform == 'win32'"]
+
+[project.urls]
+Homepage = "https://contact-morphivo.github.io/machine-queue/"
+Repository = "https://github.com/contact-morphivo/machine-queue"
+Issues = "https://github.com/contact-morphivo/machine-queue/issues"
+
+[project.scripts]
+omq = "omq.cli:main"
+
+[tool.setuptools]
+packages = ["omq"]

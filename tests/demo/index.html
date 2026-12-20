@@ -1,0 +1,60 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; frame-src 'self' about:; img-src data:; form-action 'none'; base-uri 'none'">
+  <title>Machine Queue · Agent demo</title>
+  <style>/* style */</style>
+</head>
+<body>
+  <header>
+    <svg viewBox="0 0 32 32" width="32" height="32" aria-hidden="true">
+      <rect width="32" height="32" rx="8" fill="#115e52"/>
+      <path d="M8 10h10m-7 6h13M8 22h7m6 0h3" stroke="white" fill="none" stroke-width="3" stroke-linecap="round"/>
+    </svg>
+    <strong>Machine Queue</strong>
+    <span id="demo"></span>
+    <select id="language" aria-label="Language / Język">
+      <option value="en">English</option>
+      <option value="pl">Polski</option>
+    </select>
+  </header>
+  <main>
+    <section>
+      <div class="position">
+        <time id="clock"></time>
+        <span id="machine"></span>
+        <label id="jump"><span></span><select id="index"></select></label>
+      </div>
+      <nav id="steps"></nav>
+      <div id="copy" aria-live="polite" aria-atomic="true">
+        <h1></h1>
+        <p id="story"></p>
+        <p id="try"></p>
+      </div>
+      <div class="controls">
+        <button id="back"><span aria-hidden="true">←</span> <b></b></button>
+        <button id="play"><span aria-hidden="true"></span> <b></b></button>
+        <button id="next"><b></b> <span aria-hidden="true">→</span></button>
+      </div>
+      <div class="activity">
+        <div class="caption"><strong id="agents"></strong><code></code></div>
+        <div id="roster"></div>
+      </div>
+      <p id="note"></p>
+    </section>
+    <iframe id="panel" title="Machine Queue" sandbox="allow-same-origin"></iframe>
+  </main>
+  <dialog id="workspace" aria-labelledby="person">
+    <div class="caption"><strong id="conversation"></strong><button id="close" type="button">×</button></div>
+    <h2 id="person"></h2>
+    <p id="question"></p>
+    <ul id="tasks"></ul>
+    <button id="answer" type="button"></button>
+  </dialog>
+  <noscript>Enable JavaScript to inspect the local recording.</noscript>
+  <script type="application/json" id="data"><!-- samples --></script>
+  <script>/* player */</script>
+</body>
+</html>

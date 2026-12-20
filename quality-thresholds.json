@@ -1,0 +1,62 @@
+{
+  "functionLimit": 15,
+  "changedLines": 90,
+  "fastMilliseconds": 60000,
+  "max": {
+    "complexity": 13,
+    "clones": 0,
+    "copiedLines": 0,
+    "magicNumbers": 0,
+    "duplicateConstants": 0,
+    "deadCode": 0,
+    "testOnly": 0,
+    "types": 0,
+    "lint": 0
+  },
+  "coverage": {
+    "all": {
+      "lines": 100,
+      "branches": 98.65
+    },
+    "setup": {
+      "lines": 100,
+      "branches": 96.87
+    },
+    "runtime": {
+      "lines": 100,
+      "branches": 99.04
+    },
+    "provider": {
+      "lines": 100,
+      "branches": 96.94
+    },
+    "panel": {
+      "lines": 100,
+      "branches": 98.45
+    },
+    "daemon": {
+      "lines": 100,
+      "branches": 100
+    },
+    "cli": {
+      "lines": 100,
+      "branches": 100
+    },
+    "admission": {
+      "lines": 100,
+      "branches": 100
+    },
+    "api": {
+      "lines": 100,
+      "branches": 100
+    },
+    "supervisor": {
+      "lines": 100,
+      "branches": 100
+    },
+    "sqlite": {
+      "lines": 100,
+      "branches": 100
+    }
+  }
+}

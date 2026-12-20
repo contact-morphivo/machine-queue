@@ -1,0 +1,137 @@
+"""Serialize decisions and grants. Execute no external command inside a transaction."""
+from . import EXIT_FAILURE, HISTORY_SIZE, NOT_FOUND, Fault
+from . import admission, forecast, history, operations, processes, runner, transitions
+from .console import Console
+from .containment import windows_busy
+from .policy import validate
+from .runner import launch_runner
+
+
+class Engine:
+    def __init__(self, home, config, store, clock=processes.clock, launch=launch_runner, observe=processes.monitor,
+                 members=processes.supervised, stop=processes.stop):
+        validate(config)
+        store.bind(config["machine"])
+        self.home = home
+        self.config = config
+        self.store = store
+        self.clock = clock
+        self.launch = launch
+        self.observe = observe
+        self.members = members
+        self.stop = stop
+        self.runners = []
+        self.sample = {}
+        self.console = Console()
+
+    def mutate(self, actor, operation, body, ticket=None, recipes_only=False):
+        with self.store.tx():
+            now = self.clock()
+            if operation == "submit":
+                return operations.submit(self.store, self.config, actor, body, now, recipes_only)
+            if operation == "inventory":
+                operations.inventory(self.store, actor, body, now.now)
+                return {}
+            if operation in operations.SETTINGS:
+                return operations.configure(self.store, actor, operation, body, now.now)
+            if operation in operations.EDITS:
+                return operations.edit(self.store, actor, ticket, operation, body, now.now)
+            raise Fault("Unknown operation", NOT_FOUND)
+
+    def signal(self, ticket, token, operation, body):
+        with self.store.tx():
+            return transitions.signal(self.store, ticket, token, operation, body, self.clock())
+
+    def _limits(self):
+        state = self.store.settings()
+        state["machine"] = self.config["machine"]
+        if "long_exclusive_seconds" in self.config:
+            state["long_exclusive_seconds"] = self.config["long_exclusive_seconds"]
+        return admission.budget(self.config, state, self.sample)
+
+    def snapshot(self):
+        with self.store.lock:
+            rows, limits = self.store.active(), self._limits()
+            recent, seq, now = self.store.history(), self.store.sequence(), self.clock().now
+            limits["activity"] = self.store.activity(now)
+        history.annotate(rows, recent)
+        return forecast.view(rows, limits, now, recent, seq)
+
+    def _inspect(self, job, now):
+        lease = self.store.lease(job["ticket"])
+        members = self.members(job["pid"], job["born"])
+        # If the boot clock moved, never signal a possibly unrelated process.
+        # A matching live tree still holds its resources until disappearance.
+        if members and lease["boot"] != now.boot:
+            return None
+        return members
+
+    def _settle(self, now):
+        owned, stops = set(), []
+        committed = 0
+        for original in reversed(self.store.active()):
+            job = self.store.get(original["ticket"])
+            operations.watch(self.store, job, now.now)
+            if job["state"] == "waiting":
+                continue
+            if transitions.reconcile(self.store, job, now, self.home):
+                continue
+            members = self._inspect(job, now)
+            owned.update(p.pid for p in members or [])
+            if not job["parent"]:
+                committed += processes.committed_ram(members, job["mem_gb"])
+            if transitions.lost(self.store, job, now):
+                lease = self.store.lease(job["ticket"])
+                if lease["boot"] == now.boot and windows_busy(lease["verifier"]):
+                    members = None
+                if transitions.reap(self.store, job, members, now):
+                    stops.extend(members)
+        return owned, stops, committed
+
+    def _plan(self, now):
+        # Dependencies always have smaller tickets. Recover all completions first,
+        # then propagate failure in submission order before selecting any new work.
+        for job in self.store.active():
+            if job["state"] == "waiting" and transitions.dependency_failed(self.store, job):
+                transitions.cancel(self.store, job, "daemon", now.now)
+        rows = self.store.active()
+        self.console.prune(rows, now)
+        live = {j["ticket"]: j for j in rows}
+        active = [j for j in rows if j["state"] != "waiting"]
+        waiting = [j for j in rows if j["state"] == "waiting"]
+        for job in active:
+            transitions.conflict(self.store, job, self.sample["competing_pids"], now.now)
+        choices, decision = admission.plan(active, waiting, self._limits(), now.now)
+        for ticket in decision.preempt:
+            transitions.fence(self.store, live[ticket], "preempt", now.now)
+        return [transitions.reserve(self.store, live[n], now, self.home, self.config["machine"]) for n in choices]
+
+    def _start(self, task):
+        try:
+            self.runners.append(self.launch(task))
+        except OSError:
+            with self.store.tx():
+                job = self.store.get(task["ticket"])
+                if job["state"] == "granted" and job["attempt"] == task["generation"]:
+                    transitions.complete(self.store, job, EXIT_FAILURE, self.clock().now)
+
+    def step(self):
+        self.runners = [p for p in self.runners if p.poll() is None]
+        with self.store.tx():
+            now = self.clock()
+            self._cleanup(now.now)
+            owned, stops, committed = self._settle(now)
+            self.sample = dict(self.observe(self.config, owned), committed_ram_gb=committed)
+            tasks = self._plan(now)
+        if stops:
+            self.stop(stops)
+        for task in tasks:
+            self._start(task)
+
+    def _cleanup(self, stamp):
+        for job in self.store.retired(self.config.get("keep_logs", HISTORY_SIZE)):
+            try:
+                runner.discard(self.home, job)
+            except OSError:
+                continue
+            self.store.pruned(job, stamp)

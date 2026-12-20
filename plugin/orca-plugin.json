@@ -1,0 +1,62 @@
+{
+  "manifestVersion": 2,
+  "id": "machine-queue",
+  "name": "Machine Queue",
+  "version": "0.2.0",
+  "description": "Inspect queues, dependencies, progress and priorities on machines paired with Orca.",
+  "engines": {
+    "orca": ">=1.4.313"
+  },
+  "execution": "trusted-worker",
+  "pluginApi": 1,
+  "main": "src/worker.ts",
+  "capabilities": [
+    { "kind": "settings:own" }, { "kind": "workspace:read" }, { "kind": "workspace:write" },
+    { "kind": "notifications:show" }, { "kind": "storage:own" }
+  ],
+  "contributes": {
+    "settings": [
+      {
+        "key": "language",
+        "title": "Panel language",
+        "description": "Open Panel settings in Machine Queue to customize priority levels.",
+        "type": "string",
+        "enum": ["auto", "en", "pl"],
+        "enumLabels": ["Match Orca", "English", "Polish"],
+        "default": "auto"
+      },
+      {
+        "key": "humanNotifications",
+        "title": "Notify me when a machine needs me",
+        "description": "Show one desktop notification when a manual task starts or a decision arrives on any connected machine. Job names and window captions may appear on the lock screen.",
+        "type": "boolean",
+        "default": true
+      }
+    ],
+    "panels": [
+      {
+        "id": "queue",
+        "title": "Machine Queue",
+        "icon": "layers",
+        "entry": "src/panel/panel.html",
+        "ui": "html"
+      }
+    ],
+    "commands": [
+      {
+        "id": "queue.open",
+        "title": "Machine Queue: Open panel",
+        "when": "workspace"
+      }
+    ],
+    "statusBarItems": [
+      {
+        "id": "problems",
+        "icon": "layers",
+        "text": "…",
+        "tooltip": "Machine Queue",
+        "command": "queue.open"
+      }
+    ]
+  }
+}

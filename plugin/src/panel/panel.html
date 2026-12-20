@@ -1,0 +1,387 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <link rel="stylesheet" href="./panel.css">
+  <title data-msg="queue"></title>
+</head>
+<body>
+  <svg aria-hidden="true" class="icons">
+    <symbol id="person" viewBox="0 0 24 24"><circle cx="10" cy="7" r="4"/><path d="M2 21v-2a6 6 0 0 1 6-6h4a6 6 0 0 1 6 6v2m3-17v6m0 3h.01"/></symbol>
+    <symbol id="plannedPerson" viewBox="0 0 24 24"><circle cx="8" cy="6" r="4"/><path d="M1 21v-2a6 6 0 0 1 6-6h2"/><circle cx="17" cy="16" r="6"/><path d="M17 13v3l2 1"/></symbol>
+    <symbol id="warning" viewBox="0 0 24 24"><path d="M12 3 1.5 21h21L12 3zm0 6v5m0 3h.01"/></symbol>
+    <symbol id="error" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="m9 9 6 6m0-6-6 6"/></symbol>
+    <symbol id="stopwatch" viewBox="0 0 24 24"><circle cx="12" cy="14" r="8"/><path d="M10 2h4M12 2v4m6 2 2-2m-8 8 3-4"/></symbol>
+    <symbol id="hourglass" viewBox="0 0 24 24"><path d="M5 3h14M5 21h14M6 3v3c0 3 2 4 5 6-3 2-5 3-5 6v3m12 0v-3c0-3-2-4-5-6 3-2 5-3 5-6V3M9 7h6m-5 10 2-2 2 2"/></symbol>
+    <symbol id="ram" viewBox="0 0 24 24"><path d="M2 6h20v11H2zM5 17v2m4-2v2m6-2v2m4-2v2M6 10v3m4-3v3m4-3v3m4-3v3"/></symbol>
+    <symbol id="cpu" viewBox="0 0 24 24"><rect x="5" y="5" width="14" height="14" rx="2"/><path d="M9 9h6v6H9zM9 2v3m6-3v3M9 19v3m6-3v3M2 9h3m-3 6h3m14-6h3m-3 6h3"/></symbol>
+    <symbol id="gpu" viewBox="0 0 24 24"><path d="M2 4v16M2 6h20v11H2M6 17v2h9v-2m2-7h2m-2 3h2"/><circle cx="9" cy="11.5" r="3.2"/></symbol>
+    <symbol id="lock" viewBox="0 0 24 24"><rect x="5" y="10" width="14" height="11" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3M12 14v3"/></symbol>
+    <symbol id="group" viewBox="0 0 24 24"><circle cx="8" cy="8" r="3"/><path d="M2 20v-1a6 6 0 0 1 12 0v1M15 5a3 3 0 0 1 0 6m2 3a5 5 0 0 1 5 5v1"/></symbol>
+    <symbol id="unknownAccess" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M9 9a3 3 0 1 1 4.5 2.6Q12 12.5 12 14m0 3h.01"/></symbol>
+  </svg>
+  <header>
+    <div class="line heading">
+      <h1 data-msg="queue"></h1>
+      <time id="stamp"></time>
+      <span id="connection" role="img" tabindex="0">
+        <svg viewBox="0 0 24 24" aria-hidden="true">
+          <path d="M2 9a15 15 0 0 1 20 0M5 12.5a11 11 0 0 1 14 0M8.5 16a5 5 0 0 1 7 0M12 19h.1"/>
+          <path class="slash" d="M3 3l18 18"/>
+        </svg>
+      </span>
+      <button id="customize" data-tip="preferences">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7h3m6 0h9M3 17h9m6 0h3"/><circle cx="9" cy="7" r="3"/><circle cx="15" cy="17" r="3"/></svg>
+      </button>
+      <button id="refresh" data-tip="refresh">
+        <svg viewBox="0 0 24 24"><path d="M21 5v6h-6M3 19v-6h6M20 10a8 8 0 0 0-14-4l-2 2m0 6a8 8 0 0 0 14 4l2-2"/></svg>
+      </button>
+    </div>
+    <template id="hostTab">
+      <button type="button">
+        <span class="hostLabel">
+          <span class="hostName"></span>
+          <span class="hand" role="img" hidden>
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M7 12V5a1.6 1.6 0 0 1 3.2 0v5M10.2 5V3.5a1.6 1.6 0 0 1 3.2 0V10m0-5a1.6 1.6 0 0 1 3.2 0v6m0-4a1.6 1.6 0 0 1 3.2 0v8a7 7 0 0 1-7 7h-1c-2.6 0-4.5-1.6-6-4l-3.1-5a1.7 1.7 0 0 1 2.7-2L7 13v-1"/>
+            </svg>
+          </span>
+        </span>
+        <span class="asset reading" role="img"><svg aria-hidden="true"><use href="#cpu"/></svg><span class="tabCpu"></span></span>
+        <span class="flags">
+          <span class="errors cycle" role="img" hidden><svg aria-hidden="true"><use href="#error"/></svg><b></b></span>
+          <span class="warnings pending" role="img" hidden><svg aria-hidden="true"><use href="#warning"/></svg><b></b></span>
+        </span>
+      </button>
+    </template>
+    <nav id="machines" data-tip="machine"></nav>
+    <div id="status" hidden>
+      <div class="stateLine">
+        <div id="state"></div>
+        <span id="navigation" role="status" aria-atomic="true" tabindex="-1"></span>
+      </div>
+      <div class="capacity">
+        <span class="asset"><svg aria-hidden="true"><use href="#cpu"/></svg><b>CPU</b><span id="cpuUsage"></span></span>
+        <span class="asset"><svg aria-hidden="true"><use href="#ram"/></svg><b>RAM</b><span id="memory"></span></span>
+      </div>
+    </div>
+    <div id="feedback" role="status" data-msg="connecting"></div>
+    <nav id="sections" hidden>
+      <button id="showQueue" type="button" aria-pressed="true" data-msg="activeJobs"></button>
+      <button id="showReviews" type="button" aria-pressed="false" data-msg="needsYou"></button>
+      <button id="showHistory" type="button" aria-pressed="false" data-msg="history"></button>
+    </nav>
+  </header>
+  <main hidden>
+    <div id="past" hidden><div id="historyStats" hidden></div><div id="historyList"></div></div>
+    <div id="reviewPane" hidden><div id="inbox"></div></div>
+    <div id="overview">
+    <div id="modeBar" hidden>
+      <div class="line modeLine">
+        <label for="mode" data-msg="schedule"></label>
+        <select id="mode" data-tip="schedule"></select>
+      </div>
+      <label class="scope"><input id="modeAll" type="checkbox"><span data-msg="allHosts"></span></label>
+      <p class="hint" id="upgradeMode" hidden></p>
+      <p class="hint" id="modeInfo" hidden></p>
+      <div id="modeDraft" hidden>
+        <p id="changeSummary"></p>
+        <div class="line actions">
+          <button type="button" id="modeCancel" data-msg="cancel"></button>
+          <button type="button" id="modeApply" data-msg="apply"></button>
+        </div>
+      </div>
+    </div>
+    <details id="headroom" hidden>
+      <summary><b data-msg="headroom"></b> <span id="kept"></span></summary>
+      <form id="keep" class="pairEditor" novalidate>
+        <fieldset>
+          <label><span data-msg="keepCpu"></span>
+            <input id="keepCpu" type="text" inputmode="numeric" autocomplete="off">
+          </label>
+          <label><span data-msg="keepRam"></span>
+            <input id="keepRam" type="text" inputmode="numeric" autocomplete="off">
+          </label>
+        </fieldset>
+        <p id="capacityLeft"></p>
+        <p id="keepHelp"></p>
+        <p id="cpuHold" class="pending" data-msg="cpuHold" hidden></p>
+        <p id="keepAlert" role="alert" class="cycle"></p>
+        <div class="line actions">
+          <button type="button" id="keepCancel" data-msg="cancel"></button>
+          <button type="submit" id="keepSave" data-msg="save"></button>
+        </div>
+      </form>
+    </details>
+    <div id="problems" role="alert"></div>
+    <p id="emptyQueue" class="hint" hidden>
+      <span data-msg="noneRunning"></span> · <span data-msg="noneWaiting"></span>
+    </p>
+    <details id="timeline" open>
+      <summary><b id="timeHeading"></b> <span id="eta"></span></summary>
+      <div class="timelineCounts">
+        <span class="active"><span data-msg="running"></span> <b id="runningCount"></b></span>
+        <span class="pending"><span data-msg="waiting"></span> <b id="waitingCount"></b></span>
+      </div>
+      <p class="hint" id="scheduleGap" hidden></p>
+      <div id="scale">
+        <div class="begin"><span id="startLabel"></span><span id="elapsedSpan"></span></div>
+        <span id="cursorLabel"></span>
+        <div class="finish"><span id="horizon"></span><span id="futureSpan"></span></div>
+        <div id="estimateColumn" data-tip="runtimeFields">
+          <b data-msg="planLabel"></b>
+          <span data-msg="estimateFormat"></span>
+        </div>
+      </div>
+      <div id="bars">
+        <div class="running" id="running"></div>
+        <div class="waiting" id="waiting"></div>
+      </div>
+      <p class="hint" id="conditional"></p>
+      <p class="hint" id="queueRange"></p>
+      <p id="projection"></p>
+      <p id="firstShared"><span></span> <span id="nextTickets"></span></p>
+      <details id="exclusiveInfo" hidden>
+        <summary id="exclusiveSummary"></summary>
+        <p id="exclusiveHelp" class="hint"></p>
+        <div id="longBatch"></div>
+      </details>
+    </details>
+    <details id="dependencies" open>
+      <summary><b data-msg="dependencies"></b></summary>
+      <nav id="graphTabs" hidden>
+        <button id="future" type="button" data-msg="prediction"></button>
+        <button id="actual" type="button" data-msg="blockers"></button>
+      </nav>
+      <div class="legend">
+        <p id="projectedLegend" data-msg="sameGroup" data-tip="predictionHelp" hidden></p>
+        <span class="logical" data-msg="logical"></span><span data-msg="order"></span>
+        <button id="allLinks" type="button" aria-controls="graph" aria-pressed="false" data-msg="allLinks"></button>
+        <button id="graphFit" type="button" data-msg="fitGraph" hidden></button>
+      </div>
+      <div id="graph" data-tip="direction"></div>
+      <div id="grip" tabindex="0" role="separator" aria-controls="graph" aria-orientation="horizontal"
+           data-tip="resizeGraph"></div>
+      <div id="linkSpace">
+        <div id="links" hidden></div>
+        <span data-msg="inspectHint"></span>
+      </div>
+    </details>
+    <section class="missing" hidden>
+      <h2><b data-msg="missing"></b> <span id="missingCount"></span></h2>
+      <p data-msg="unavailableProcess"></p>
+      <div id="missing"></div>
+    </section>
+    <details id="assignments" open>
+      <summary><b data-msg="workers"></b> <span id="workerCount"></span></summary>
+      <p id="workersError"></p>
+      <div id="workers"></div>
+    </details>
+    </div>
+  </main>
+
+  <template id="humanIcon"><svg aria-hidden="true"><use/></svg></template>
+  <template id="access"><svg aria-hidden="true"><use/></svg><span></span><span class="humanFlag" hidden aria-hidden="true"></span></template>
+  <template id="job">
+    <article tabindex="-1">
+      <div class="jobBody">
+        <div class="jobHeading">
+          <button type="button" class="disclosure" aria-expanded="false">
+            <svg aria-hidden="true" viewBox="0 0 24 24"><path d="m9 6 6 6-6 6"/></svg>
+          </button>
+          <button class="label" type="button"></button>
+          <span class="flags">
+            <span class="humanFlag" role="img" hidden></span>
+            <span class="jobError cycle" role="img" hidden><svg aria-hidden="true"><use href="#error"/></svg></span>
+            <span class="jobWarning pending" role="img" hidden><svg aria-hidden="true"><use href="#warning"/></svg></span>
+          </span>
+        </div>
+        <div class="line">
+          <span class="asset compactMode" role="img"></span>
+          <button class="number" type="button"></button>
+          <span class="asset duration"><svg aria-hidden="true"><use/></svg><time></time></span>
+          <button class="priority"><span></span><svg viewBox="0 0 24 24"><path d="m4 16 12-12a2.83 2.83 0 0 1 4 4L8 20l-5 1zM14 6l4 4"/></svg></button>
+        </div>
+        <p class="runtimeAlert" hidden></p>
+        <div class="progress" hidden><span></span><progress></progress></div>
+        <div class="jobDetails" hidden>
+          <p class="jobDescription" hidden></p>
+          <p class="priorityScore" hidden></p>
+          <div class="line"><span class="kind"></span><span class="asset mode"></span></div>
+          <p class="projectName"></p>
+          <p class="humanImpact"></p>
+          <div class="resources">
+            <span class="reservation"></span>
+            <span class="asset"><svg><use href="#cpu"/></svg><span class="cpu"></span></span>
+            <span class="asset"><svg><use href="#ram"/></svg><span class="ram"></span></span>
+            <span class="asset"><svg><use href="#gpu"/></svg><span class="gpu"></span></span>
+          </div>
+          <p class="usage" hidden></p>
+          <p class="attempt"></p>
+          <div class="comparison" hidden>
+            <div><span class="planLabel"></span><strong class="planTime"></strong></div>
+            <div><span class="ranLabel"></span><strong class="ranTime"></strong></div>
+            <div><span class="deltaLabel"></span><strong class="deltaTime"></strong></div>
+            <p class="timeSource"></p>
+          </div>
+          <div class="wait"><span class="reason"></span><button type="button" class="help" aria-expanded="false" hidden>?</button></div>
+          <p class="helpText" hidden></p>
+          <div class="owner"></div>
+          <button class="editEstimate" type="button"></button>
+          <div class="manualTools" hidden>
+            <button class="endManual" type="button"></button>
+            <div class="endCheck" role="group" hidden>
+              <strong class="endQuestion"></strong>
+              <p class="endWarning"></p>
+              <div class="line actions">
+                <button class="keepManual" type="button"></button>
+                <button class="confirmEnd" type="button"></button>
+              </div>
+            </div>
+            <p class="endStatus" role="status"></p>
+          </div>
+        </div>
+      </div>
+    </article>
+  </template>
+  <template id="interval">
+    <div class="interval">
+      <button type="button" class="asset ticket disclosure" aria-expanded="false"></button>
+      <span class="elapsed"></span>
+      <span class="track" hidden><i class="spent"></i><i class="over"></i><i class="projected"></i><i class="band"></i></span>
+      <span class="timeCell"><button type="button" class="estimate"><span></span><small></small></button></span>
+      <span class="actual" hidden></span>
+      <span class="humanTime" aria-hidden="true" hidden></span>
+    </div>
+  </template>
+  <form id="priority" novalidate hidden>
+    <div class="line">
+      <select id="value" data-tip="newPriority"></select>
+      <button type="submit" id="confirm" data-msg="apply"></button>
+      <button type="button" id="cancel" data-msg="cancel"></button>
+    </div>
+    <p id="summary"></p>
+    <p id="validation" role="alert"></p>
+  </form>
+  <form id="estimate" class="pairEditor" aria-labelledby="timeTitle" novalidate hidden>
+      <h2 id="timeTitle" data-msg="estimate"></h2>
+      <p id="which"></p>
+      <p id="hintSource"></p>
+      <fieldset>
+        <legend data-msg="runtimeFields"></legend>
+        <label><span data-msg="minutes"></span>
+          <input id="minutes" type="text" inputmode="decimal" placeholder="0" autocomplete="off" spellcheck="false">
+        </label>
+        <label><span data-msg="seconds"></span>
+          <input id="seconds" type="text" inputmode="numeric" placeholder="0" autocomplete="off" spellcheck="false">
+        </label>
+      </fieldset>
+      <fieldset id="marginFields" hidden>
+        <legend data-msg="margin"></legend>
+        <label><span data-msg="marginMode"></span>
+          <select id="marginUnit" aria-describedby="marginHelp">
+            <option value="" data-msg="useHost"></option>
+            <option value="%" data-msg="byPercent"></option>
+            <option value="s" data-msg="seconds"></option>
+          </select>
+        </label>
+        <label><span data-msg="plusMinus"></span>
+          <input id="marginAmount" type="text" inputmode="numeric" autocomplete="off" aria-describedby="marginHelp">
+        </label>
+        <p id="marginHelp" class="hint"></p>
+      </fieldset>
+      <p id="editHelp" data-msg="estimateHelp"></p>
+      <p id="timeError" role="alert"></p>
+      <div class="line actions">
+        <button type="button" id="clearTime" data-msg="clear"></button>
+        <button type="button" id="cancelTime" data-msg="cancel"></button>
+        <button type="submit" id="applyTime" data-msg="save"></button>
+      </div>
+  </form>
+  <dialog id="workspaceLookup" aria-labelledby="lookupTitle">
+    <strong id="lookupTitle" data-msg="lookupTitle"></strong>
+    <label><span id="workspaceHost"></span>
+      <input id="workspaceName" type="text" readonly autocomplete="off" spellcheck="false">
+    </label>
+    <p data-msg="lookupHint"></p>
+    <p class="hint" data-msg="lookupDirect"></p>
+    <div class="line actions">
+      <button type="button" id="closeLookup" data-msg="close"></button>
+      <button type="button" id="copyWorkspace" aria-live="polite" data-msg="copyName"></button>
+    </div>
+  </dialog>
+  <template id="marginRow">
+    <fieldset class="marginRow">
+      <legend></legend>
+      <label><span class="percentLabel"></span>
+        <input type="text" inputmode="numeric" autocomplete="off">
+      </label>
+      <label><span class="floorLabel"></span>
+        <input type="text" inputmode="numeric" autocomplete="off">
+      </label>
+      <p class="hint"></p>
+    </fieldset>
+  </template>
+  <dialog id="preferences" aria-labelledby="prefsTitle">
+    <form id="preferenceForm" novalidate>
+      <h1 id="prefsTitle" data-msg="preferences"></h1>
+      <fieldset id="preferenceFields">
+        <section id="desktopNotices" hidden>
+          <label class="scope"><input id="humanNotifications" type="checkbox" aria-describedby="desktopHint">
+            <strong data-msg="desktopAlerts"></strong></label>
+          <p id="desktopHint" data-msg="desktopHint"></p>
+        </section>
+        <section id="waitWarnings">
+          <label class="scope"><input id="waitWarningsEnabled" type="checkbox" aria-describedby="waitGuide">
+            <strong data-msg="waitWarnings"></strong></label>
+          <p id="waitGuide" data-msg="waitGuide"></p>
+          <label><span data-msg="waitThreshold"></span>
+            <input id="waitWarningMinutes" type="text" inputmode="numeric" autocomplete="off" aria-describedby="waitGuide">
+          </label>
+        </section>
+        <section id="marginSettings" hidden>
+          <h2 data-msg="machineMargins"></h2>
+          <p data-msg="machineMarginHelp"></p>
+          <div id="marginRows"></div>
+        </section>
+        <section id="reminder" hidden>
+          <h2 data-msg="reminder"></h2>
+          <p id="reminderHelp" data-msg="reminderHelp"></p>
+          <label><span data-msg="reminderMinutes"></span>
+            <input id="reminderMinutes" type="text" inputmode="numeric" autocomplete="off" aria-describedby="reminderHelp reminderStatus">
+          </label>
+          <p id="reminderStatus" role="status"></p>
+          <p id="reminderStamp" class="hint"></p>
+        </section>
+        <section>
+          <h2 data-msg="priorities"></h2>
+          <p data-msg="priorityGuide"></p>
+          <div class="prefRow prefHead"><span data-msg="levelName"></span><span data-msg="levelValue"></span></div>
+          <div id="levels"></div>
+          <div class="line"><button type="button" id="addLevel" data-msg="addLevel"></button>
+            <button type="button" id="resetLevels" data-msg="resetLevels"></button></div>
+        </section>
+        <div id="legacySettings">
+          <details>
+            <summary data-msg="advancedPorts"></summary>
+            <p data-msg="portGuide"></p>
+            <div class="prefPorts">
+              <label><span data-msg="portHere"></span><input id="portHere" type="number" min="1"></label>
+              <label><span data-msg="portPeer"></span><input id="portPeer" type="number" min="1"></label>
+            </div>
+          </details>
+        </div>
+      </fieldset>
+      <footer>
+        <p id="preferenceError" role="alert"></p>
+        <div class="line actions">
+          <button type="button" id="cancelPreferences" data-msg="cancel"></button>
+          <button type="submit" id="savePreferences" data-msg="save"></button>
+        </div>
+      </footer>
+    </form>
+  </dialog>
+  <script type="module" src="./panel.ts"></script>
+</body>
+</html>

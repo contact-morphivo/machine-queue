@@ -1,0 +1,226 @@
+from unittest import TestCase
+from unittest.mock import Mock
+from omq import EXIT_FAILURE, Fault, GIB, LEASE_SECONDS
+from omq.leases import receipt, scope
+from omq.operations import submit
+from support import actor, request, service
+
+
+class Tests(TestCase):
+    def setUp(self):
+        self.engine = service(self)
+        self.store = self.engine.store
+        self.now = self.engine.clock()
+
+    def change(self, command, body, ticket=None):
+        return self.engine.mutate(actor(), command, body, ticket)
+
+    def start(self):
+        self.engine.step()
+        task = self.engine.launch.call_args[0][0]
+        self.engine.signal(task["ticket"], task["token"], "start", dict(generation=1, pid=42, born=101))
+        return task
+
+    def test_active_memory_is_counted_once_and_the_credit_ends_when_the_tree_disappears(self):
+        self.change("submit", request(mem_gb=4))
+        self.start()
+        proc = Mock(pid=42)
+        proc.memory_full_info.return_value.uss = 6 * GIB
+        self.engine.members.return_value = [proc]
+        self.engine.observe.return_value["free_ram_gb"] = 6
+        self.engine.step()
+        self.assertEqual(self.engine.snapshot()["status"]["available"], 10)
+        self.engine.members.return_value = None
+        self.engine.step()
+        self.assertEqual(self.engine.snapshot()["status"]["available"], 6)
+
+    def test_inherited_grant_does_not_add_a_second_memory_credit(self):
+        self.change("submit", request(cores=2, mem_gb=4))
+        token = self.start()["token"]
+        link = dict(ticket=1, generation=1, handle=scope(token))
+        with self.store.tx():
+            submit(self.store, self.engine.config, actor(), request("child", client_pid=99, mem_gb=2, parent=link),
+                   self.now, related=lambda *a: True)
+        proc = Mock(pid=42)
+        proc.memory_full_info.return_value.uss = 2 * GIB
+        self.engine.members.return_value = [proc]
+        self.engine.step()
+        self.assertEqual(self.store.get(2)["state"], "granted")
+        self.engine.step()
+        self.assertEqual(self.engine.snapshot()["status"]["committed_ram_gb"], 2)
+
+    def test_journal_before_spawn_then_release(self):
+        self.change("submit", request(cores=6, estimate=100, dispatch="ctx_one", description="Run the checks."))
+        self.change("submit", request("other", cores=4, depends=[1], estimate=20))
+        self.change("inventory", dict(active=["ctx_one"], ended=[]))
+        self.change("mode", dict(revision=1, mode="shortest"))
+        with self.assertRaises(Fault):
+            self.change("unknown", {})
+        def outside_transaction(task):
+            self.assertFalse(self.store.db.in_transaction)
+            self.assertEqual(self.store.get(1)["state"], "granted")
+            return Mock(poll=Mock(return_value=0))
+        self.engine.launch.side_effect = outside_transaction
+        task = self.start()
+        self.engine.launch.side_effect = None
+        self.engine.members.return_value = [Mock(pid=42)]
+        self.engine.step()
+        self.assertEqual(self.engine.observe.call_args[0][1], {42})
+        snapshot = self.engine.snapshot()
+        self.assertEqual(snapshot["status"]["mode"], "shortest")
+        self.assertEqual(snapshot["jobs"]["waiting"][0]["estimated_start"], 200)
+        self.assertNotIn(task["token"], str(snapshot))
+        self.assertEqual(self.engine.launch.call_count, 1)
+        self.engine.signal(1, task["token"], "release", dict(generation=1, receipt=receipt(task["token"], 1, 0)))
+        self.engine.step()
+        self.assertEqual(self.engine.launch.call_count, 2)
+        self.assertEqual(self.engine.snapshot()["history"][0]["outcome"], "succeeded")
+
+    def test_failed_spawn_and_blocked_dependents_never_launch(self):
+        self.change("submit", request())
+        self.change("submit", request("second", depends=[1]))
+        self.engine.launch.side_effect = OSError("no supervisor")
+        self.engine.step()
+        self.assertEqual(self.store.get(1)["exit_code"], EXIT_FAILURE)
+        self.engine.step()
+        self.assertEqual(self.store.get(2)["outcome"], "cancelled")
+        self.assertFalse(self.store.active())
+        self.engine.launch.assert_called_once()
+
+    def test_fence_live_job_before_granting_again_even_if_inspection_fails(self):
+        self.change("submit", request(exclusive=True))
+        self.change("submit", request("second"))
+        self.start()
+        self.now.advance(LEASE_SECONDS)
+        self.engine.members.return_value = None
+        self.engine.step()
+        self.assertEqual(self.store.get(1)["state"], "uncertain")
+        proc = Mock(pid=42)
+        self.engine.members.return_value = [proc]
+        self.engine.step()
+        self.engine.stop.assert_called_once_with([proc])
+        self.assertEqual(self.store.get(2)["state"], "waiting")
+        self.engine.members.return_value = []
+        self.engine.step()
+        self.assertEqual(self.store.get(1)["state"], "unconfirmed")
+        self.assertEqual(self.store.get(2)["state"], "granted")
+
+    def test_boot_change_cannot_kill_a_reused_pid(self):
+        self.change("submit", request())
+        self.start()
+        self.now.boot = "two"
+        self.engine.members.return_value = [Mock(pid=42)]
+        self.engine.step()
+        self.engine.stop.assert_not_called()
+        self.assertEqual(self.store.get(1)["state"], "uncertain")
+        self.assertIsNotNone(self.store.lease(1))
+        self.engine.members.return_value = []
+        self.engine.step()
+        self.assertEqual(self.store.get(1)["outcome"], "unconfirmed")
+
+    def test_manual_hold_and_opt_in_preemption(self):
+        self.engine.config["projects"]["local"]["types"]["build"] = dict(restartable=True)
+        self.change("submit", request(type="build"))
+        self.start()
+        self.engine.observe.return_value["human_active"] = True
+        self.engine.step()
+        self.assertEqual(self.store.get(1)["stop_reason"], "preempt")
+        self.assertEqual(self.engine.snapshot()["status"]["pause_reason"], "Human activity")
+        self.change("cancel", {"revision": self.store.get(1)["version"]}, 1)
+        self.now.advance(LEASE_SECONDS)
+        self.engine.step()
+        self.assertEqual(self.store.get(1)["state"], "cancelled")
+
+    def test_cancel_before_start_prevents_grant(self):
+        self.change("submit", request())
+        self.engine.step()
+        task = self.engine.launch.call_args[0][0]
+        self.change("cancel", {"revision": 2}, 1)
+        with self.assertRaises(Fault):
+            self.engine.signal(1, task["token"], "start", dict(generation=1, pid=42, born=101))
+        self.engine.step()
+        self.assertEqual(self.store.get(1)["state"], "cancelled")
+
+    def test_receipt_recovery_checks_all_dependencies_before_admission(self):
+        from omq.runner import artifacts, receipt_file
+        from omq.config import private_write
+        self.change("submit",request())
+        self.change("submit",request("second",depends=[1]))
+        self.change("submit",request("third",depends=[2]))
+        task = self.start()
+        self.engine.config["long_exclusive_seconds"] = 60
+        artifacts(self.engine.home).mkdir()
+        private_write(receipt_file(self.engine.home,1,1),receipt(task["token"],1,7,100))
+        self.engine.step()
+        self.assertEqual(self.store.get(1)["outcome"], "failed")
+        self.assertEqual(self.store.get(2)["outcome"], "cancelled")
+        self.assertEqual(self.store.get(3)["outcome"], "cancelled")
+        self.engine.launch.assert_called_once()
+        self.assertFalse(self.store.active())
+
+    def test_unavailable_supervisor_after_request_is_no_reason_to_replay(self):
+        self.change("submit",request())
+        def abort(task):
+            self.change("cancel", {"revision":2},1)
+            raise OSError("pipe broke after cancel")
+        self.engine.launch.side_effect = abort
+        self.engine.step()
+        self.engine.step()
+        self.assertEqual(self.store.get(1)["outcome"],"cancelled")
+        self.engine.launch.assert_called_once()
+
+    def test_expired_logs_never_delete_history_or_an_active_job_artifact(self):
+        from omq.runner import artifacts, files, receipt_file
+        from omq.api import Api
+        from unittest.mock import patch
+        self.engine.config["keep_logs"] = 1
+        artifacts(self.engine.home).mkdir()
+        for ticket in (1,2,3):
+            self.change("submit",request(str(ticket)))
+            task = self.start()
+            files(self.engine.home,ticket,1).write_bytes(b"output")
+            if ticket < 3:
+                self.engine.signal(ticket,task["token"],"release",dict(generation=1,receipt=receipt(task["token"],1,0)))
+                receipt_file(self.engine.home,ticket,1).write_text("{}")
+        self.engine.step()
+        self.assertFalse(files(self.engine.home,1,1).exists())
+        self.assertFalse(receipt_file(self.engine.home,1,1).exists())
+        self.assertTrue(files(self.engine.home,2,1).exists())
+        self.assertTrue(files(self.engine.home,3,1).exists())
+        self.assertEqual(len(self.store.history()),2)
+        with self.assertRaises(Fault) as gone:
+            Api(self.engine,"s").read(actor(),"/v1/jobs/1/logs",{})
+        self.assertEqual(gone.exception.status,410)
+        self.engine.config["keep_logs"] = 0
+        with patch("omq.runner.discard",side_effect=PermissionError()):
+            self.engine.step()
+            self.assertTrue(files(self.engine.home,2,1).exists())
+        self.engine.step()
+        self.assertFalse(files(self.engine.home,2,1).exists())
+
+    def test_still_busy_windows_job_blocks_reassignment_after_root_exits(self):
+        from unittest.mock import patch
+        self.change("submit",request(exclusive=True))
+        self.change("submit",request("next"))
+        self.start()
+        self.now.advance(LEASE_SECONDS)
+        with patch("omq.engine.windows_busy",side_effect=[True,False]):
+            self.engine.step()
+            self.assertEqual(self.store.get(1)["state"],"uncertain")
+            self.assertEqual(self.store.get(2)["state"],"waiting")
+            self.engine.step()
+            self.assertEqual(self.store.get(1)["state"],"unconfirmed")
+            self.assertEqual(self.store.get(2)["state"],"granted")
+
+    def test_agent_and_snapshot_share_clean_first_attempt_durations(self):
+        for i in range(1, 4):
+            self.change("submit", request(str(i), profile="unit"))
+            task = self.start()
+            self.now.advance(2*i)
+            self.engine.signal(i, task["token"], "release", dict(generation=1, receipt=receipt(task["token"],1,0)))
+        self.change("submit", request("new", profile="unit"))
+        state = self.engine.snapshot()
+        self.assertEqual(state["jobs"]["waiting"][0]["history_seconds"], 4)
+        self.assertEqual(state["status"]["activity"]["succeeded"], 3)
+        self.assertNotIn("history_seconds", self.store.get(4))
+        self.assertIsNone(state["forecast"]["forecast_seconds"])
