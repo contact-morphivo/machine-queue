@@ -3,18 +3,18 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Machine Queue · Two AI agents. One machine.</title>
-<meta name="description" content="See how AI agents share a workstation. Watch the 70-second film or try the interactive demo of a local SQLite queue, MCP tools and the Orca panel.">
+<title>Machine Queue · Why do AI agents need a queue?</title>
+<meta name="description" content="Why did an 18-minute GPU benchmark take 56 minutes? Watch how Machine Queue coordinates AI agents on a shared machine and try the interactive Orca demo.">
 <meta name="color-scheme" content="dark">
 <meta name="theme-color" content="#06151c">
 <meta name="referrer" content="no-referrer">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; media-src 'self'; img-src 'self'; base-uri 'none'; form-action 'none'">
 <meta property="og:type" content="website">
-<meta property="og:title" content="Machine Queue · Two AI agents. One machine.">
-<meta property="og:description" content="Six threads each. Eight free. Watch the film or explore a four-agent replay in the real Orca panel.">
+<meta property="og:title" content="Machine Queue · Why do AI agents need a queue?">
+<meta property="og:description" content="Three projects. Nine AI agents. One workstation. Watch how Machine Queue runs builds and tests together and protects GPU benchmarks.">
 <meta property="og:url" content="https://contact-morphivo.github.io/machine-queue/">
-<meta property="og:image" content="https://contact-morphivo.github.io/machine-queue/Machine-Queue-EN-cover.png">
-<meta property="og:image:alt" content="Two agents ask for six CPU threads each on a single machine.">
+<meta property="og:image" content="https://contact-morphivo.github.io/machine-queue/Machine-Queue-EN-cover.png?v=3">
+<meta property="og:image:alt" content="Three projects share one workstation. Nine agents submit jobs. An 18-minute benchmark takes 56 minutes.">
 <meta property="og:image:width" content="1080">
 <meta property="og:image:height" content="1350">
 <link rel="icon" type="image/svg+xml" href="./mark.svg">
@@ -86,8 +86,8 @@ figure:fullscreen video{max-height:calc(100svh - 56px);height:calc(100svh - 56px
 <nav aria-label="English / Polski"><button type="button" lang="en" aria-pressed="true" data-lang="EN">EN</button><button type="button" lang="pl" aria-pressed="false" data-lang="PL">PL</button></nav>
 </header>
 <section class="intro">
-<h1><span id="one">Which job</span><br><strong id="two">starts first?</strong></h1>
-<p id="dek">Machine Queue reserves CPU, memory and GPU capacity before a job starts. See how four agents share two workstations.</p>
+<h1><span id="one">Why do AI agents</span><br><strong id="two">need a queue?</strong></h1>
+<p id="dek">One agent builds a game, another runs tests and a third renders a video. Each has a terminal. They share the CPU, memory and GPU. Machine Queue reserves resources before starting each job.</p>
 <div class="row"><a class="primary" id="demo" href="./demo/"><span>Try the interactive demo</span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12h16m-7-7 7 7-7 7"/></svg></a>
 <a id="source" href="https://github.com/contact-morphivo/machine-queue"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m7 6-6 6 6 6m10-12 6 6-6 6m-3-15-4 18"/></svg><span>View on GitHub</span></a></div>
 </section>
@@ -109,12 +109,12 @@ figure:fullscreen video{max-height:calc(100svh - 56px);height:calc(100svh - 56px
 </main>
 <script>
 const copy={
- PL:{demo:'Otwórz interaktywne demo',source:'GitHub',chapters:'Rozdziały filmu',one:'Kto rusza',two:'pierwszy?',dek:'Kolejka rezerwuje CPU, RAM i GPU przed startem zadania. Zobacz, jak czterej agenci dzielą zasoby dwóch maszyn.',chapter:['Dwa zadania chcą zająć ten sam procesor','Jedna kolejka na maszynę','Od zgłoszenia przez MCP do wyniku','Panel Orca i podział zasobów','Decyzja człowieka i zależności','Pomiar GPU na wyłączność','Postęp i korekta prognozy','Restart serwisu i historia pracy'],movie:'Pobierz MP4',cover:'Okładka PNG',foot:'Oryginalny panel wtyczki z danymi z testu systemowego. Maszyny, agenci, czas i praca są symulowane.'},
- EN:{demo:'Try the interactive demo',source:'GitHub',chapters:'Film chapters',one:'Which job',two:'starts first?',dek:'Machine Queue reserves CPU, memory and GPU capacity before a job starts. See how four agents share two workstations.',chapter:['Two jobs compete for the CPU','One queue per machine','From an MCP request to a result','Sharing resources in Orca','Human review and dependencies','An exclusive GPU benchmark','Progress and a revised forecast','Service restart and job history'],movie:'Download MP4',cover:'Cover PNG',foot:'The actual plugin panel with data from the system test. The hosts, agents, clock and work are simulated.'}
+ PL:{demo:'Otwórz interaktywne demo',source:'GitHub',chapters:'Rozdziały filmu',"one":"Po co agentom AI","two":"kolejka?","dek":"Agent kompiluje grę, drugi uruchamia testy, trzeci renderuje film. Każdy ma swój terminal. Procesor, pamięć i karta są wspólne. Machine Queue rezerwuje zasoby, zanim uruchomi zadanie.","chapter":["Plan 18 minut, wynik po 56","Trzy projekty, dziewięciu agentów","Gra i render walczą o kartę","Jak kolejka chroni pomiar","Od zgłoszenia do wyniku","Demo w Orce i praca równoległa","Zadania czekają na moją decyzję","GPU na wyłączność","Postęp i zmiana prognozy","Restart i wynik po jednej próbie"],movie:'Pobierz MP4',cover:'Okładka PNG',foot:"Pomiar trwający 56 minut to rzeczywisty przypadek. Projekty i czasy z animacji są przykładowe. Panel Orki pokazuje dane z testu systemowego."},
+ EN:{demo:'Try the interactive demo',source:'GitHub',chapters:'Film chapters',"one":"Why do AI agents","two":"need a queue?","dek":"One agent builds a game, another runs tests and a third renders a video. Each has a terminal. They share the CPU, memory and GPU. Machine Queue reserves resources before starting each job.","chapter":["An 18-minute test takes 56 minutes","Three projects, nine AI agents","A benchmark and a render collide","How Machine Queue protects the test","From an MCP request to a result","Parallel jobs in the Orca panel","Jobs wait for my decision","Exclusive access for the benchmark","Progress and a new estimate","Restart and a result in one run"],movie:'Download MP4',cover:'Cover PNG',foot:"The 56-minute incident was real. The projects and timings in the animation are examples. The Orca panel uses data from a system test."}
 }
 const video=document.querySelector('video')
 const get=id=>document.getElementById(id)
-const timings=[0,7.2,12,26.4,36,43.2,48,55.2]
+const timings=[0,3.6,10.8,15.6,24,33.6,40.8,45.6,50.4,56.4]
 const group=[...document.querySelectorAll('[data-lang]')]
 const container=video.closest('figure')
 const playback={
@@ -187,7 +187,7 @@ function refresh(l){
  }
  get('demo').href='./demo/?lang='+code
  get('chapters').setAttribute('aria-label',info.chapters)
- const vfile='Machine-Queue-'+l+'.mp4',cfile='Machine-Queue-'+l+'-cover.png'
+ const vfile='Machine-Queue-'+l+'.mp4?v=3',cfile='Machine-Queue-'+l+'-cover.png?v=3'
  get('movie').href=vfile
  get('cover').href=cfile
  get('foot').textContent=info.foot
