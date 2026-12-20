@@ -8,11 +8,13 @@ import sys
 import tempfile
 import threading
 import time
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from queue import Queue
 import unittest
 import psutil
 from omq.client import call, request
-from omq import CONFLICT, EXIT_FAILURE, Fault
+from omq import CONFLICT, EXIT_FAILURE, Fault, digest
+from omq.client import supervisor
 from omq.config import read, connect_info, private_write
 from omq.runner import receipt_file
 
@@ -251,6 +253,59 @@ class Machine(unittest.TestCase):
         row = json.loads(self.run_cli("wait", "1"))
         self.assertEqual((row["outcome"], row["attempt"]), ("succeeded", 1))
         self.assertNotIn("hello",self.run_cli("events").decode())
+
+    def impostor(self, port):
+        heard = []
+
+        class Listener(BaseHTTPRequestHandler):
+            def log_message(self, format, *args):
+                return None
+
+            def answer(self):
+                length = int(self.headers.get("Content-Length") or 0)
+                heard.append(self.requestline + "\n" + str(self.headers) + self.rfile.read(length).decode())
+                body = json.dumps({"challenge": "i" * 22} if self.path == "/v1/challenge" else
+                                  {"jobs": {"running": [], "waiting": []}, "status": {}, "action": "run"}).encode()
+                self.send_response(200)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Content-Length", str(len(body)))
+                self.send_header("X-OMQ-Proof", "0" * 64)
+                self.end_headers()
+                self.wfile.write(body)
+
+            do_GET = do_POST = answer
+
+        server = ThreadingHTTPServer(("127.0.0.1", port), Listener)
+        self.addCleanup(server.server_close)
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        self.addCleanup(server.shutdown)
+        return heard
+
+    def test_a_listener_that_takes_the_port_while_the_daemon_is_down_learns_nothing_and_is_not_believed(self):
+        self.run_cli("run", "--detach", "--", *PYTHON, "-c", "print(1)")
+        self.run_cli("wait", "1")
+        port = read(self.home / "runtime.json")["port"]
+        self.close(self.server)
+        heard = self.impostor(port)
+        failed = subprocess.run(self.cli + ["status"], capture_output=True, env=self.env, timeout=LIMIT)
+        self.assertEqual(failed.returncode, EXIT_FAILURE)
+        self.assertIn(b"did not prove", failed.stderr)
+        with self.assertRaisesRegex(Fault, "did not prove"):
+            supervisor(self.home, dict(machine=read(self.home / "runtime.json")["machine"], ticket=1,
+                                       generation=1, token="lease-secret"), "heartbeat", serial=1)
+        panel = subprocess.run(["node", "tests/panel.fixture.mjs", str(self.home), "read"], capture_output=True,
+                               timeout=LIMIT, env=self.env)
+        # The worker shows its usual offline state. It refused the listener's snapshot.
+        self.assertNotEqual(panel.returncode, 0)
+        self.assertIn(b"Disconnected", panel.stderr)
+        tokens = [read(self.home / f"{name}.json")["token"] for name in ("owner", "panel", "orchestrator", "agent")]
+        tokens.append("lease-secret")
+        transcript = "\n".join(heard)
+        self.assertGreaterEqual(transcript.count("/v1/challenge"), 3)
+        for secret in tokens:
+            self.assertNotIn(secret, transcript)
+            self.assertNotIn(digest(secret), transcript)
+        self.assertNotIn("Bearer", transcript)
 
     def panel(self, action="read"):
         output = subprocess.run(["node","tests/panel.fixture.mjs",str(self.home),action], capture_output=True,

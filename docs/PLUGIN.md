@@ -263,6 +263,10 @@ worktree. The original source files are left untouched.
 `omq init` generates the standalone source descriptor. The worker reads
 the host's actual port and scoped panel credential from private local files.
 Remote workers use the paired route. A token never enters the manifest.
+The worker never sends the panel token either: each loopback request takes a
+challenge from `GET /v1/challenge` and proves the panel principal with
+`Authorization: OMQ-Proof id=panel, …`, and only a reply carrying a valid
+`X-OMQ-Proof` counts ([HTTP reference](SERVICE.md#http-reference)).
 Use [the host's authenticated MCP bridge](SERVICE.md#connect-orca-and-agents).
 
 ### Existing HTTP providers

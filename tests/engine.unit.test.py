@@ -1,5 +1,6 @@
 from unittest import TestCase
 from unittest.mock import Mock
+from omq import digest
 from omq import EXIT_FAILURE, Fault, GIB, LEASE_SECONDS
 from omq.leases import receipt, scope
 from omq.operations import submit
@@ -18,7 +19,7 @@ class Tests(TestCase):
     def start(self):
         self.engine.step()
         task = self.engine.launch.call_args[0][0]
-        self.engine.signal(task["ticket"], task["token"], "start", dict(generation=1, pid=42, born=101))
+        self.engine.signal(task["ticket"], digest(task["token"]), "start", dict(generation=1, pid=42, born=101))
         return task
 
     def test_active_memory_is_counted_once_and_the_credit_ends_when_the_tree_disappears(self):
@@ -71,7 +72,7 @@ class Tests(TestCase):
         self.assertEqual(snapshot["jobs"]["waiting"][0]["estimated_start"], 200)
         self.assertNotIn(task["token"], str(snapshot))
         self.assertEqual(self.engine.launch.call_count, 1)
-        self.engine.signal(1, task["token"], "release", dict(generation=1, receipt=receipt(task["token"], 1, 0)))
+        self.engine.signal(1, digest(task["token"]), "release", dict(generation=1, receipt=receipt(task["token"], 1, 0)))
         self.engine.step()
         self.assertEqual(self.engine.launch.call_count, 2)
         self.assertEqual(self.engine.snapshot()["history"][0]["outcome"], "succeeded")
@@ -137,7 +138,7 @@ class Tests(TestCase):
         task = self.engine.launch.call_args[0][0]
         self.change("cancel", {"revision": 2}, 1)
         with self.assertRaises(Fault):
-            self.engine.signal(1, task["token"], "start", dict(generation=1, pid=42, born=101))
+            self.engine.signal(1, digest(task["token"]), "start", dict(generation=1, pid=42, born=101))
         self.engine.step()
         self.assertEqual(self.store.get(1)["state"], "cancelled")
 
@@ -180,7 +181,7 @@ class Tests(TestCase):
             task = self.start()
             files(self.engine.home,ticket,1).write_bytes(b"output")
             if ticket < 3:
-                self.engine.signal(ticket,task["token"],"release",dict(generation=1,receipt=receipt(task["token"],1,0)))
+                self.engine.signal(ticket,digest(task["token"]),"release",dict(generation=1,receipt=receipt(task["token"],1,0)))
                 receipt_file(self.engine.home,ticket,1).write_text("{}")
         self.engine.step()
         self.assertFalse(files(self.engine.home,1,1).exists())
@@ -217,7 +218,7 @@ class Tests(TestCase):
             self.change("submit", request(str(i), profile="unit"))
             task = self.start()
             self.now.advance(2*i)
-            self.engine.signal(i, task["token"], "release", dict(generation=1, receipt=receipt(task["token"],1,0)))
+            self.engine.signal(i, digest(task["token"]), "release", dict(generation=1, receipt=receipt(task["token"],1,0)))
         self.change("submit", request("new", profile="unit"))
         state = self.engine.snapshot()
         self.assertEqual(state["jobs"]["waiting"][0]["history_seconds"], 4)

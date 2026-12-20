@@ -76,9 +76,15 @@ test('service supervision owns just one child, reloads it on source or port chan
   assert.equal(closed, 3)
 })
 
-import { panelRequest, proof } from './service.ts'
+import { createHash, createHmac } from 'node:crypto'
+import { panelRequest } from './service.ts'
 import { loopback } from '../constants.ts'
-test('private panel credentials are bound to one exact local endpoint, ignoring old manual port overrides', async t => {
+const mac = (label: string) => (key: string, ...parts: string[]) =>
+  createHmac('sha256', key).update([label, ...parts].join('\n')).digest('hex')
+const proof = mac('machine-queue proof v1')
+const daemonProof = mac('omq proof v1')
+
+test('private panel credentials are proved to one exact local endpoint, ignoring old manual port overrides', async t => {
   const { config, dir } = project(t)
   const credential = join(dir,'panel.json')
   const secured = { ...config, credential }
@@ -86,24 +92,39 @@ test('private panel credentials are bound to one exact local endpoint, ignoring 
   writeFileSync(config.hosts, JSON.stringify(runtime))
   writeFileSync(credential, JSON.stringify({ machine:'machine', token:'secret-token', role:'panel' }))
   assert.equal(settings(secured,{localPort:5333,peerPort:6000}).port, port)
+  const verifier = createHash('sha256').update('secret-token').digest('hex')
   const path = `http://${loopback}:${port}/api/snapshot`
-  let calls = 0
-  const get = panelRequest(secured,port,async (url, opts) => {
-    calls++
-    assert.equal(String(url),path)
+  const heard: string[] = []
+  const issued = new Set<string>()
+  // The daemon: a single-use challenge, a proof keyed by the panel's stored verifier, a proof back.
+  const daemon = (back = true): typeof fetch => async (url, opts) => {
     const headers = new Headers(opts?.headers)
-    assert.equal(headers.get('Authorization'), 'Bearer secret-token')
+    heard.push(String(url) + ' ' + JSON.stringify([...headers]))
+    assert.equal(opts?.redirect, 'error')
+    const target = new URL(String(url))
+    if (target.pathname === '/v1/challenge') {
+      const challenge = String(issued.size + 1).padStart(22, 'c')
+      issued.add(challenge)
+      return Response.json({ challenge })
+    }
+    assert.equal(target.pathname, '/api/snapshot')
     assert.equal(headers.get('X-OMQ-Machine'), 'machine')
     assert.equal(headers.get('X-OMQ-Instance'), 'generation')
-    assert.equal(opts?.redirect, 'error')
-    return Response.json({ ok:true })
-  })
-  await get(path)
+    const [, id, challenge, nonce, given] = /^OMQ-Proof id=(panel), challenge=(\S{22}), nonce=(\S{22}), proof=([0-9a-f]{64})$/
+      .exec(headers.get('Authorization') ?? '') ?? []
+    assert.ok(issued.delete(challenge), 'a challenge is used once')
+    assert.equal(given, daemonProof(verifier, 'client', id, challenge, nonce, 'GET', target.pathname))
+    return Response.json({ ok: true }, { headers: back ? { 'X-OMQ-Proof': daemonProof(verifier, 'server', id, challenge, nonce) } : {} })
+  }
+  const get = panelRequest(secured, port, daemon())
+  assert.equal((await get(path)).status, 200)
   await assert.rejects(get('http://elsewhere.test:8080/api/snapshot'))
   await assert.rejects(get(`http://${loopback}:${port}/v1/jobs`))
-  assert.equal(calls,1)
+  assert.equal(heard.length, 2)
+  await assert.rejects(panelRequest(secured, port, daemon(false))(path), /did not prove|nie udowodniła/)
+  assert.ok(heard.every(line => !line.includes('secret-token') && !line.includes(verifier) && !/Bearer/.test(line)))
   assert.throws(() => panelRequest(secured, port+1, fetch))
-  for (const change of [{machine:'other'}, {role:'owner'}, {token:null}]) {
+  for (const change of [{machine:'other'}, {role:'owner'}, {token:null}, {token:7}]) {
     writeFileSync(credential, JSON.stringify({ machine:'machine', token:'tok', role:'panel', ...change }))
     assert.throws(() => panelRequest(secured,port,fetch))
   }

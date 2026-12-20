@@ -5,6 +5,7 @@ from types import SimpleNamespace
 from unittest import TestCase
 from unittest.mock import patch
 
+from omq import digest
 from omq import LEASE_SECONDS
 from omq.runner import gate
 from support import actor, request, service
@@ -21,7 +22,7 @@ class ExecutionAuthorization(TestCase):
     def start(self, **overrides):
         def send(home, task, op, **data):
             self.assertEqual(self.child.stdin.getvalue(), b"")
-            return self.engine.signal(task["ticket"], task["token"], op, dict(data, generation=task["generation"]))
+            return self.engine.signal(task["ticket"], digest(task["token"]), op, dict(data, generation=task["generation"]))
         with patch("omq.runner.psutil.Process") as proc:
             proc.return_value.create_time.return_value = 30
             return gate(self.child, self.engine.home, dict(self.task, **overrides), send)

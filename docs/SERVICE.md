@@ -92,6 +92,15 @@ or account impersonation. `--local-exec` allows arbitrary commands as the servic
 user. Grant it only to trusted local clients. Keep tokens out of manifests, logs,
 arguments and prompts. Treat the home, WAL, backups and command output as private.
 
+**Proof instead of a token.** No client sends a token or its verifier over the
+loopback port: while the daemon is down, another account could listen there and
+answer in its place. The database and `policy.json` keep only a verifier, the
+SHA-256 hex of each token, and that verifier is also the key of every proof. A
+client computes it from its token file. The verifier is a credential in its own
+right. It lives in the same owner-only home as the token files, so anyone who can
+read it could already read a token and act as that principal. Protect backups of
+the database and `policy.json` like the credential files.
+
 ## Follow, detach and return
 
 ```sh
@@ -334,8 +343,9 @@ writes to the local queue. A restarted daemon invalidates open edit revisions.
 
 Use **one MCP endpoint per host**. For a stdio client, configure the installed
 executable with `--home PATH --client alice mcp`. This bridge forwards JSON-RPC
-to the existing service and exits with the client. HTTP-capable agents may use
-the same loopback `/mcp` directly with their own bearer credential. See
+to the existing service, proving its principal on every message as below, and
+exits with the client. The daemon accepts no bearer token, so HTTP-only MCP
+clients use this bridge too. See
 [Streamable HTTP](https://modelcontextprotocol.io/specification/2025-11-25/basic/transports)
 and [tool discovery](https://modelcontextprotocol.io/specification/2025-11-25/server/tools).
 Use `tools/list` to discover role-specific inputs. No arbitrary commands, environment,
@@ -368,12 +378,35 @@ requires a new observation. See [agent examples](AGENT-WORKFLOW.md).
 
 ## HTTP reference
 
-Use the exact `127.0.0.1` host and port in `runtime.json`, a bearer token from the
-chosen credential, and `X-OMQ-Machine` and `X-OMQ-Instance` from that runtime.
+Use the exact `127.0.0.1` host and port in `runtime.json`, a proof of the chosen
+credential, and `X-OMQ-Machine` and `X-OMQ-Instance` from that runtime.
 The latter two headers apply to ordinary HTTP. MCP tools carry the binding in
 mutation arguments. No browser Origin, redirects or chunked requests. Send UTF-8
 JSON bodies of at most 1 MiB. A malformed request returns 400, an unauthorized
 operation 403 and a stale revision or generation 409 where applicable.
+
+Every request proves its credential without sending it. First take a single-use
+challenge from `GET /v1/challenge`, which needs no credential:
+`{"challenge": "<22 URL-safe characters>"}`. It expires after 30 seconds and at
+most 512 are open at once. Then send
+
+```text
+Authorization: OMQ-Proof id=<principal>, challenge=<c>, nonce=<n>, proof=<hex>
+```
+
+where `<principal>` is the principal's name (`owner`, `panel`, an issued agent),
+`<n>` is 22 random URL-safe characters and `proof` is HMAC-SHA256 keyed with the
+verifier, `sha256_hex(token)`, over the lines `omq proof v1`, `client`, the
+principal, the challenge, the nonce, the method and the request target with its
+query. The job channel uses `id=lease` and the verifier of the attempt's lease
+token; it is accepted only on `POST` to its own ticket's `/start`, `/heartbeat`,
+`/console` and `/release`. A missing, reused or expired challenge, an unknown or
+revoked principal and a wrong proof return 403. Every reply after authentication,
+including a refusal or a stale instance, carries `X-OMQ-Proof`: the same HMAC over
+`omq proof v1`, `server`, the principal, the challenge and the nonce. Clients drop
+any reply without a valid `X-OMQ-Proof`, so a listener that took the port learns
+nothing it can reuse and is never believed. There is no bearer token. The
+`omq` CLI, the stdio MCP bridge, supervisors and the panel all do this.
 
 | Endpoint | Contract |
 | --- | --- |
@@ -383,7 +416,8 @@ operation 403 and a stale revision or generation 409 where applicable.
 | `GET /v1/jobs/ID`, `/v1/jobs/ID/logs?offset=N` | Ticket and attempts, or a base64 log page and next byte offset. A retired log returns 410. |
 | `POST /v1/jobs/ID/priority`, `/estimate`, `/review`, `/progress`, `/cancel` | Conditional edits using the ticket version as `revision`. Progress also carries the attempt generation. |
 | `POST /v1/jobs/ID/attach`, `/input`, `/detach` | One volatile keyboard session per attempt. Input frames carry a strictly increasing serial. |
-| `POST /v1/jobs/ID/start`, `/heartbeat`, `/console`, `/release` | Private supervisor channel using an attempt-scoped credential. |
+| `GET /v1/challenge` | A single-use challenge for the next proof. No credential. |
+| `POST /v1/jobs/ID/start`, `/heartbeat`, `/console`, `/release` | Private supervisor channel proving the attempt-scoped lease (`id=lease`). |
 | `POST /v1/mode`, `/headroom`, `/reminder`, `/uncertainty`, `/paused`, `/draining` | Machine settings using `status.revision`. |
 | `POST /v1/agents`, `/revoke`, `/backup` | Owner administration. |
 | `POST /v1/estimates`, `/inventory` | Read comparable durations or report an authorized dispatch inventory. |

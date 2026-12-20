@@ -1,4 +1,5 @@
 from unittest import TestCase
+from omq import digest
 from omq import Fault, LEASE_SECONDS, EXIT_FAILURE
 from omq.store import Store
 from omq.transitions import (reserve, signal, fence, cancel, complete, lost, conflict, dependency_failed,
@@ -20,7 +21,7 @@ class Transitions(TestCase):
         self.task = reserve(self.store, self.item, self.now, self.home, config["machine"])
 
     def send(self, action, generation=1, **body):
-        return signal(self.store, 1, self.task["token"], action, dict(generation=generation, **body), self.now)
+        return signal(self.store, 1, digest(self.task["token"]), action, dict(generation=generation, **body), self.now)
 
     def start(self):
         self.assertEqual(self.send("start", pid=42, born=3.0), "run")

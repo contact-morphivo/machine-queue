@@ -1,5 +1,6 @@
 """Private machine state and local principal credentials. No automatic startup."""
 from contextlib import contextmanager
+from hmac import compare_digest
 import json
 import os
 from pathlib import Path
@@ -10,7 +11,7 @@ import uuid
 import psutil
 
 from . import (CONFLICT, DEFAULT_PROJECT, DEFAULT_TYPE, FORBIDDEN, GIB, MAX_PORT,
-               MAX_RAM, PRIVATE_FOLDER, TOKEN_BYTES, Fault, check, digest, integer, valid_secret)
+               MAX_RAM, PRIVATE_FOLDER, TOKEN_BYTES, Fault, check, digest, integer)
 
 
 def private_write(path, data):
@@ -72,16 +73,17 @@ def load(home):
 
 
 def connect_info(home, client):
+    """Runtime binding and the verifier that keys this principal's proofs. The token stays in its file."""
     check(client.isidentifier(), "Invalid principal")
     credentials = read(home / f"{client}.json")
     runtime = read(home / "runtime.json")
     check(runtime["machine"] == credentials["machine"], "Wrong machine", CONFLICT)
-    return dict(runtime, token=credentials["token"])
+    return dict(runtime, id=client, verifier=digest(credentials["token"]))
 
 
-def authenticate(config, token):
+def authenticate(config, key):
     for principal in config["principals"].values():
-        if valid_secret(token, principal["verifier"]):
+        if compare_digest(key, principal["verifier"]):
             return principal
     raise Fault("Invalid credentials", FORBIDDEN)
 

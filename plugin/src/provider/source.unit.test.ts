@@ -5,7 +5,7 @@ import { setLanguage } from '../messages.ts'
 setLanguage('pl')
 import { MachineQueues } from './source.ts'
 import { change, fakeCli, sample, signal, worker } from '../queue.fixture.ts'
-import { here, port, project, there } from './provider.fixture.ts'
+import { here, port, project, provingDaemon, there } from './provider.fixture.ts'
 import { poll } from '../constants.ts'
 import type { Cli } from '../orca.ts'
 
@@ -184,13 +184,14 @@ test('a standalone worker never leaks its credential to a LAN peer or spawns an 
   let offline = false
   const queue = new MachineQueues({ ...config,credential }, assert.fail, {
     cpu: async state => state, run: fakeCli({ bridge: false }),
-    request: async (target, opts) => {
+    request: provingDaemon('secret', async (target, opts) => {
       calls++
       assert.equal(String(target), `http://127.0.0.1:${port}/api/snapshot`)
-      assert.equal(new Headers(opts?.headers).get('Authorization'), 'Bearer secret')
+      const authorization = new Headers(opts?.headers).get('Authorization') ?? ''
+      assert.ok(authorization.startsWith('OMQ-Proof id=panel, ') && !authorization.includes('secret'))
       if (offline) throw Error('disconnected')
       return Response.json(sample())
-    }
+    })
   })
   t.after(() => queue.close())
   queue.setPorts({localPort:6111})
@@ -224,14 +225,14 @@ test('dispatch reporting is local, opt-in and does not interfere with reads on a
   }) as Cli
   const queues = new MachineQueues({ ...config,credential,monitorDispatches:true }, assert.fail, {
     cpu: async state => state,run,
-    request: async (target, opts) => {
+    request: provingDaemon('secret', async (target, opts) => {
       if (!opts?.body) return Response.json(sample())
       assert.equal(String(target), `http://127.0.0.1:${port}/api/inventory`)
       assert.deepEqual(JSON.parse(String(opts.body)),{active:[worker.dispatchId],ended:['ctx_e']})
       calls++
       if (broken) throw Error('offline')
       return new Response(null,{status:204})
-    }
+    })
   })
   t.after(() => queues.close())
   assert.ok((await queues.read(true))[0].snapshot)

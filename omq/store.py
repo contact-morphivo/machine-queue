@@ -109,6 +109,10 @@ class Store:
         row = self.db.execute("SELECT claim FROM principals WHERE verifier=?", (verifier,)).fetchone()
         return row and json.loads(row[0])
 
+    def verifier(self, name):
+        row = self.db.execute("SELECT verifier FROM principals WHERE id=?", (name,)).fetchone()
+        return row and row[0]
+
     def register(self, claim, verifier, actor, now):
         name = claim["id"]
         check(not self.db.execute("SELECT 1 FROM principals WHERE id=?", (name,)).fetchone(),

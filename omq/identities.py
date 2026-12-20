@@ -5,12 +5,23 @@ import secrets
 from . import CONFLICT, FORBIDDEN, MAX_NAME, TOKEN_BYTES, check, digest, fields, text
 from .config import authenticate, private_write
 from .policy import OWNER_FIELDS, context, ownership
+from .proofs import LEASE
 
 
-def identify(engine, token):
+def verifier(engine, name):
+    """The stored verifier of a configured or issued principal, None when unknown or revoked."""
+    for principal in engine.config["principals"].values():
+        if principal["id"] == name:
+            return principal["verifier"]
     with engine.store.lock:
-        identity = engine.store.principal(digest(token))
-    return identity or authenticate(engine.config, token)
+        return engine.store.verifier(name)
+
+
+def identify(engine, key):
+    """The principal whose stored verifier the request proved. Revocation takes effect at once."""
+    with engine.store.lock:
+        identity = engine.store.principal(key)
+    return identity or authenticate(engine.config, key)
 
 
 def _name(actor, body, allowed=()):
@@ -23,6 +34,7 @@ def _name(actor, body, allowed=()):
 
 def issue(engine, actor, body):
     name = _name(actor, body, ("project", "dispatch", "local_exec", *OWNER_FIELDS))
+    check(name != LEASE, "Name reserved for the job channel", CONFLICT)
     config = engine.config
     project = text(body.get("project"))
     check(project in config["projects"], "Unknown project")

@@ -1,4 +1,5 @@
 from unittest import TestCase
+from omq import digest
 from omq import CONFLICT, FORBIDDEN, Fault
 from omq.api import Api
 from omq.config import read, private_write, connect_info
@@ -17,18 +18,18 @@ class Identities(TestCase):
                          session="agent-1", local_exec=True)
         self.owner = actor()
         self.api = Api(self.engine, "server")
-        self.token = read(self.home/"owner.json")["token"]
+        self.token = digest(read(self.home/"owner.json")["token"])
         private_write(self.home / "runtime.json", dict(machine=self.config["machine"], port=1, instance="a"))
 
     def test_agent_scope_and_clean_revocation(self):
         output = self.api.request("/v1/agents", self.token, self.spec)
         self.assertNotIn("verifier", output)
         self.assertNotIn("token", output)
-        token = connect_info(self.home, "worker_test")["token"]
+        token = connect_info(self.home, "worker_test")["verifier"]
         claim = identify(self.engine, token)
         self.assertEqual(claim["role"], "agent")
         self.assertEqual(identify(self.engine, self.token), self.config["principals"]["owner"])
-        self.assertNotIn(token, str(self.store.events(0)))
+        self.assertNotIn(read(self.home / "worker_test.json")["token"], str(self.store.events(0)))
         self.assertEqual(self.store.events(0)[0]["actor"], "owner")
         body = request(interactive=True, description="Confirm interactive input.", estimate=30)
         result = self.api.request("/v1/jobs", token, body)
@@ -61,7 +62,7 @@ class Identities(TestCase):
             with self.assertRaises(Fault):
                 action(self.engine, actor("agent"), self.spec)
         issue(self.engine, self.owner, dict(name="plain", project="local"))
-        token = connect_info(self.home, "plain")["token"]
+        token = connect_info(self.home, "plain")["verifier"]
         with self.assertRaises(Fault):
             self.api.request("/v1/jobs", token, request())
         with self.assertRaises(Fault):

@@ -1,5 +1,5 @@
 import { spawn, type ChildProcess } from 'node:child_process'
-import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto'
+import { createHash, createHmac, randomBytes, timingSafeEqual } from 'node:crypto'
 import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -58,22 +58,49 @@ export function settings(config: Config, overrides: Overrides = {}, env = proces
 // when it proves the token back. A listener without the token learns nothing it can reuse.
 const tokenFormat = /^[A-Za-z0-9_-]{32,256}$/
 const nonceFormat = /^[A-Za-z0-9_-]{22}$/
-const proofLabel = 'machine-queue proof v1'
 
-export function proof(token: string, ...parts: string[]) {
-  return createHmac('sha256', token).update([proofLabel, ...parts].join('\n')).digest('hex')
+// One challenge-and-response exchange for both local services. A project service keys its proofs
+// with the token in `localToken`; the machine daemon keys them with the stored verifier of the
+// principal, SHA-256 of its token, and binds the principal ID as well. Neither key ever travels.
+type Protocol = { label: string; challenge: string; header: string; scheme: string; id?: string }
+const queueProtocol: Protocol = { label: 'machine-queue proof v1', challenge: '/api/challenge', header: 'X-Queue-Proof',
+  scheme: 'Queue-Proof' }
+const daemonProtocol: Protocol = { label: 'omq proof v1', challenge: '/v1/challenge', header: 'X-OMQ-Proof',
+  scheme: 'OMQ-Proof' }
+
+function mac(label: string, key: string, parts: string[]) {
+  return createHmac('sha256', key).update([label, ...parts].join('\n')).digest('hex')
 }
 
 function same(actual: string, expected: string) {
   return actual.length === expected.length && timingSafeEqual(Buffer.from(actual), Buffer.from(expected))
 }
 
-async function challenge(base: string, send: typeof fetch, signal?: AbortSignal | null) {
-  const offer = await send(new URL('/api/challenge', base), { redirect: 'error', ...(signal && { signal }) })
+async function challenge(base: string, path: string, send: typeof fetch, signal?: AbortSignal | null) {
+  const offer = await send(new URL(path, base), { redirect: 'error', ...(signal && { signal }) })
   const value = offer.ok ? (await boundedJson(offer, limits.challengeBytes) as { challenge?: unknown })?.challenge
     : await offer.body?.cancel()
   if (typeof value !== 'string' || !nonceFormat.test(value)) throw new Error(t('unprovenService'))
   return value
+}
+
+async function proved(protocol: Protocol, key: string, base: string, target: URL, send: typeof fetch,
+  opts: RequestInit | undefined, extra: Record<string, string> = {}) {
+  const offered = await challenge(base, protocol.challenge, send, opts?.signal)
+  const nonce = randomBytes(limits.nonceBytes).toString('base64url')
+  const method = (opts?.method ?? 'GET').toUpperCase()
+  const path = target.pathname + target.search
+  const bound = protocol.id === undefined ? [] : [protocol.id]
+  const headers = new Headers(opts?.headers)
+  headers.set('Authorization', `${protocol.scheme} ${bound.map(id => `id=${id}, `).join('')}challenge=${offered}, ` +
+    `nonce=${nonce}, proof=${mac(protocol.label, key, ['client', ...bound, offered, nonce, method, path])}`)
+  for (const [name, value] of Object.entries(extra)) headers.set(name, value)
+  const response = await send(target, { ...opts, headers, redirect: 'error' })
+  if (!same(response.headers.get(protocol.header) ?? '', mac(protocol.label, key, ['server', ...bound, offered, nonce]))) {
+    await response.body?.cancel().catch(() => undefined)
+    throw new Error(t('unprovenService'))
+  }
+  return response
 }
 
 function localTokenRequest(file: string, port: number, send: typeof fetch): typeof fetch {
@@ -84,19 +111,7 @@ function localTokenRequest(file: string, port: number, send: typeof fetch): type
     // Read on each call: a rotated token takes effect without reloading the plugin.
     const token = readFileSync(file, 'utf8').trim()
     if (!tokenFormat.test(token)) throw new Error(t('unsupportedSource'))
-    const offered = await challenge(base, send, opts?.signal)
-    const nonce = randomBytes(limits.nonceBytes).toString('base64url')
-    const method = (opts?.method ?? 'GET').toUpperCase()
-    const path = target.pathname + target.search
-    const headers = new Headers(opts?.headers)
-    headers.set('Authorization', `Queue-Proof challenge=${offered}, nonce=${nonce}, ` +
-      `proof=${proof(token, 'client', offered, nonce, method, path)}`)
-    const response = await send(target, { ...opts, headers, redirect: 'error' })
-    if (!same(response.headers.get('X-Queue-Proof') ?? '', proof(token, 'server', offered, nonce))) {
-      await response.body?.cancel().catch(() => undefined)
-      throw new Error(t('unprovenService'))
-    }
-    return response
+    return proved(queueProtocol, token, base, target, send, opts)
   }
 }
 
@@ -105,16 +120,18 @@ export function panelRequest(config: Config, port: number, send: typeof fetch): 
   const runtime = JSON.parse(readFileSync(config.hosts, 'utf8'))
   const claim = JSON.parse(readFileSync(config.credential, 'utf8'))
   if (runtime.port !== port || !runtime.machine || claim.machine !== runtime.machine ||
-      !runtime.instance || claim.role !== 'panel' || !claim.token) throw new Error(t('unsupportedSource'))
+      !runtime.instance || claim.role !== 'panel' || typeof claim.token !== 'string' || !claim.token) {
+    throw new Error(t('unsupportedSource'))
+  }
   const base = `http://${loopback}:${port}`
+  // The daemon stores only the verifier and proves it back. The panel principal's ID is its role.
+  const verifier = createHash('sha256').update(claim.token).digest('hex')
+  const protocol = { ...daemonProtocol, id: claim.role }
   return async (url, opts) => {
     const target = new URL(String(url))
     if (target.origin !== base || !target.pathname.startsWith('/api/')) throw new Error(t('unsupportedSource'))
-    const headers = new Headers(opts?.headers)
-    headers.set('Authorization', 'Bearer ' + claim.token)
-    headers.set('X-OMQ-Machine', runtime.machine)
-    headers.set('X-OMQ-Instance', runtime.instance)
-    return send(target, { ...opts, headers, redirect: 'error' })
+    return proved(protocol, verifier, base, target, send, opts,
+      { 'X-OMQ-Machine': runtime.machine, 'X-OMQ-Instance': runtime.instance })
   }
 }
 

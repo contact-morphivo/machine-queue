@@ -2,6 +2,7 @@
 from unittest import TestCase
 from unittest.mock import Mock
 
+from omq import digest
 from omq import GIB
 from omq.admission import PROTECT_AFTER
 from support import actor, request, service
@@ -27,7 +28,7 @@ class Allocation(TestCase):
         self.add("large", cores=4, mem_gb=8, estimate=100)
         self.engine.step()
         token = self.engine.launch.call_args[0][0]["token"]
-        self.engine.signal(1, token, "start", dict(generation=1, pid=42, born=101))
+        self.engine.signal(1, digest(token), "start", dict(generation=1, pid=42, born=101))
         proc = Mock(pid=42)
         proc.memory_full_info.return_value.uss = 6 * GIB
         self.engine.members.return_value = [proc]

@@ -3,35 +3,74 @@ from unittest.mock import patch, Mock
 from http import HTTPStatus
 
 from omq.client import request, call, supervisor
-from omq import Fault, LOOPBACK
+from omq import Fault, LOOPBACK, digest
+from omq.proofs import CHALLENGE_PATH, HEADER, client_proof, parse, server_proof
 from omq.config import private_write
 from support import host
 
 
 class Transport(TestCase):
-    def test_only_local_authenticated_json_and_no_redirects(self):
-        info = dict(port=41234, machine="aaa", instance="bbb", token="secret")
-        stream = Mock(status=HTTPStatus.OK)
-        stream.read.return_value = b'{"ok":true}'
-        with patch("omq.client.HTTPConnection") as connector:
-            client = connector.return_value
-            client.getresponse.return_value = stream
-            self.assertTrue(request(info, "/v1/health")["ok"])
-            self.assertEqual(connector.call_args.args, (LOOPBACK, 41234))
-            self.assertEqual(client.request.call_args.args[:2], ("GET", "/v1/health"))
-            self.assertEqual(client.request.call_args.kwargs["headers"]["Authorization"], "Bearer secret")
-            stream.status = HTTPStatus.NO_CONTENT
-            stream.read.return_value = b""
-            self.assertEqual(request(info, "/v1/mode", {}), {})
-            self.assertEqual(client.request.call_args.args[0], "POST")
-            stream.status = HTTPStatus.TEMPORARY_REDIRECT
-            with self.assertRaises(Fault):
-                request(info, "/v1/health")
-            stream.status = HTTPStatus.OK
-            stream.read.return_value = b"bad"
-            with self.assertRaises(Fault):
-                request(info, "/v1/jobs")
-            self.assertEqual(client.close.call_count, 4)
+    def setUp(self):
+        self.info = dict(port=41234, machine="aaa", instance="bbb", id="owner", verifier=digest("secret"))
+        patcher = patch("omq.client.HTTPConnection")
+        self.connector = patcher.start()
+        self.addCleanup(patcher.stop)
+        self.offers = Mock(status=HTTPStatus.OK)
+        self.offers.read.return_value = b'{"challenge":"' + b"c" * 22 + b'"}'
+        self.stream = Mock(status=HTTPStatus.OK)
+        self.stream.read.return_value = b'{"ok":true}'
+        self.stream.getheader.side_effect = lambda name: self.answer(name)
+        self.connector.return_value.getresponse.side_effect = lambda: (
+            self.offers if self.connector.return_value.request.call_args.args[1] == CHALLENGE_PATH else self.stream)
+
+    def sent(self):
+        return self.connector.return_value.request.call_args
+
+    def answer(self, name):
+        _, challenge, nonce, _ = parse(self.sent().kwargs["headers"]["Authorization"])
+        return server_proof(self.info["verifier"], "owner", challenge, nonce) if name == HEADER else None
+
+    def test_only_local_proved_json_and_no_redirects(self):
+        client = self.connector.return_value
+        self.assertTrue(request(self.info, "/v1/health")["ok"])
+        self.assertEqual(self.connector.call_args.args, (LOOPBACK, 41234))
+        self.assertEqual(client.request.call_args_list[0].args, ("GET", CHALLENGE_PATH))
+        self.assertEqual(self.sent().args[:2], ("GET", "/v1/health"))
+        headers = self.sent().kwargs["headers"]
+        identity, challenge, nonce, proof = parse(headers["Authorization"])
+        self.assertEqual((identity, challenge), ("owner", "c" * 22))
+        self.assertEqual(proof, client_proof(self.info["verifier"], "owner", challenge, nonce, "GET", "/v1/health"))
+        self.assertNotIn("secret", str(client.request.call_args_list))
+        self.assertNotIn(self.info["verifier"], str(client.request.call_args_list))
+        self.stream.status = HTTPStatus.NO_CONTENT
+        self.stream.read.return_value = b""
+        self.assertEqual(request(self.info, "/v1/mode", {}), {})
+        self.assertEqual(self.sent().args[0], "POST")
+        self.stream.status = HTTPStatus.TEMPORARY_REDIRECT
+        with self.assertRaises(Fault):
+            request(self.info, "/v1/health")
+        self.stream.status = HTTPStatus.OK
+        self.stream.read.return_value = b"bad"
+        with self.assertRaises(Fault):
+            request(self.info, "/v1/jobs")
+        self.assertEqual(client.close.call_count, 8)
+
+    def test_a_listener_that_cannot_prove_the_verifier_is_not_believed(self):
+        self.stream.getheader.side_effect = lambda name: "0" * 64
+        with self.assertRaisesRegex(Fault, "did not prove"):
+            request(self.info, "/v1/health")
+        self.stream.getheader.side_effect = lambda name: None
+        with self.assertRaisesRegex(Fault, "did not prove"):
+            request(self.info, "/v1/health")
+        for status, body in [(HTTPStatus.OK, b'{"challenge":"../x"}'), (HTTPStatus.OK, b"[]"), (HTTPStatus.OK, b"bad"),
+                             (HTTPStatus.OK, b'{"challenge":"' + b"c" * 200 + b'"}'),
+                             (HTTPStatus.NOT_FOUND, b'{"challenge":"' + b"c" * 22 + b'"}')]:
+            with self.subTest(body=body):
+                self.offers.status = status
+                self.offers.read.return_value = body
+                with self.assertRaisesRegex(Fault, "did not prove"):
+                    request(self.info, "/v1/health")
+                self.assertEqual(self.sent().args[1], CHALLENGE_PATH)
 
     def test_cli_and_runner_use_different_credentials(self):
         home, config = host(self)
@@ -42,7 +81,9 @@ class Transport(TestCase):
             self.assertEqual(send.call_args.args[0]["machine"], config["machine"])
             task = dict(machine=config["machine"], ticket=7, generation=2, token="runner")
             self.assertEqual(supervisor(home, task, "heartbeat", serial=4), "run")
-            self.assertEqual(send.call_args.args[0]["token"], "runner")
+            self.assertEqual(send.call_args.args[0]["id"], "lease")
+            self.assertEqual(send.call_args.args[0]["verifier"], digest("runner"))
+            self.assertNotIn("token", send.call_args.args[0])
             self.assertEqual(send.call_args.args[1], "/v1/jobs/7/heartbeat")
             with self.assertRaises(Fault):
                 supervisor(home, dict(task, machine="other"), "start")

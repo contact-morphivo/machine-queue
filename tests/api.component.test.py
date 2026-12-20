@@ -2,6 +2,7 @@
 from concurrent.futures import ThreadPoolExecutor
 from unittest import TestCase
 
+from omq import digest
 from omq import CONFLICT, Fault
 from omq.api import Api
 from omq.config import read
@@ -17,7 +18,7 @@ class ControlPlane(TestCase):
         self.host = {"machine": self.engine.config["machine"], "instance": self.api.instance}
 
     def token(self, role):
-        return read(self.engine.home / (role + ".json"))["token"]
+        return digest(read(self.engine.home / (role + ".json"))["token"])
 
     def test_end_manual_holds_the_reservation_until_the_supervisor_confirms_exit(self):
         self.engine.config["projects"]["local"]["types"]["inspect"] = dict(
@@ -30,7 +31,7 @@ class ControlPlane(TestCase):
         self.engine.step()
         self.assertFalse(running()["can_end_manual"])
         token = self.engine.launch.call_args.args[0]["token"]
-        self.engine.signal(1, token, "start", dict(generation=1, pid=42, born=100))
+        self.engine.signal(1, digest(token), "start", dict(generation=1, pid=42, born=100))
         row = running()
         self.assertTrue(row["can_end_manual"])
         body = dict(ticket=row["ticket"], pid=row["pid"], since=row["since"], revision=row["version"])
@@ -41,7 +42,7 @@ class ControlPlane(TestCase):
         self.assertEqual(duplicate.exception.status, CONFLICT)
         self.engine.step()
         self.assertEqual(self.engine.store.get(2)["state"], "waiting")
-        self.engine.signal(1, token, "release", dict(generation=1, receipt=receipt(token, 1, -9)))
+        self.engine.signal(1, digest(token), "release", dict(generation=1, receipt=receipt(token, 1, -9)))
         self.engine.step()
         self.assertEqual(self.engine.store.get(1)["state"], "cancelled")
         self.assertEqual(self.engine.store.get(2)["state"], "granted")

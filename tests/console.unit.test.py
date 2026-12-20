@@ -1,5 +1,6 @@
 from base64 import b64encode
 from unittest import TestCase
+from omq import digest
 from omq import CONFLICT, FORBIDDEN, Fault
 from omq.api import Api
 from omq.config import read
@@ -22,7 +23,7 @@ class ConsoleTest(TestCase):
         return self.console.write(self.job, self.now, who or self.owner, operation, dict(generation=1, **options))
 
     def poll(self):
-        return self.console.poll(self.job, self.now, self.lease, self.token, {"generation": 1})
+        return self.console.poll(self.job, self.now, self.lease, digest(self.token), {"generation": 1})
 
     def test_exclusive_attachment_replay_and_detach(self):
         self.assertEqual(self.poll(), {})
@@ -89,11 +90,11 @@ class ConsoleTest(TestCase):
     def test_scoped_http_paths_do_not_store_keystrokes(self):
         engine = service(self)
         api = Api(engine, "test")
-        token = read(engine.home / "owner.json")["token"]
+        token = digest(read(engine.home / "owner.json")["token"])
         root = "/v1/jobs/1/"
         api.request("/v1/jobs", token, request(interactive=True))
         engine.step()
-        secret = engine.launch.call_args[0][0]["token"]
+        secret = digest(engine.launch.call_args[0][0]["token"])
         api.request(root + "start", secret, dict(generation=1, pid=45, born=100))
         key = api.request(root + "attach", token, {"generation":1})["key"]
         api.request(root + "input", token, dict(generation=1, key=key, serial=1, data=self.data))

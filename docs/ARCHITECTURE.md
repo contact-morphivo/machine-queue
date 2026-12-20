@@ -88,6 +88,9 @@
 | Reconciliation | Confirming process identity and exit after an interrupted launch or lost heartbeat. |
 | Drain | Refusing new submissions while allowing previously accepted work to finish. |
 | Principal | A local credential's identity, role and project scope. Dispatch metadata is separate. |
+| Verifier | The SHA-256 hex of a token, the only form the daemon stores. It keys the proofs of that principal or lease. |
+| Challenge | A single-use, 30-second random value from `GET /v1/challenge` that one proof spends. |
+| Proof | An HMAC of the verifier over the challenge, a client nonce, the principal, the method and the target. The reply proves the verifier back, so neither side sends a credential to a listener that took the port. |
 | Agent identity | A machine-issued principal bound to a project and optionally an Orca dispatch, session and worktree. It delegates execution within the service account. |
 | Interactive attachment | A temporary, single-writer input channel from an authorized observer to a running attempt. It never grants or renews resources. |
 | Console | A supervisor-owned pseudo-terminal on POSIX or redirected input and output on Windows. The observer may leave and reconnect. |

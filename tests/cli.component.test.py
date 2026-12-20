@@ -3,6 +3,7 @@ from io import StringIO
 import json
 from unittest import TestCase
 
+from omq import digest
 from omq import FORBIDDEN, Fault
 from omq.api import Api
 from omq.cli import dispatch, parser
@@ -17,7 +18,7 @@ class LocalAgent(TestCase):
         self.api = Api(self.engine, "server")
 
     def execute(self, principal, *args):
-        token = read(self.engine.home / (principal + ".json"))["token"]
+        token = digest(read(self.engine.home / (principal + ".json"))["token"])
         out = StringIO()
         def send(uri, body=None):
             return self.api.request(uri, token, body)

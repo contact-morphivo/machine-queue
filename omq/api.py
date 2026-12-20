@@ -7,15 +7,18 @@ from urllib.parse import parse_qsl, urlsplit
 from . import CONFLICT, FORBIDDEN, MAX_KEY, NOT_FOUND, PRIVATE_FOLDER, TERMINAL, Fault, check, fields, integer, text
 from .console import WRITES
 from .history import suggest
-from .identities import identify, issue, retire
+from .identities import identify, issue, retire, verifier
 from .operations import EDITS, SETTINGS
 from .policy import can_read
+from .proofs import LEASE
 from .runner import log_page
 from .transitions import SIGNALS
 
 ITEM = re.compile(r"/v1/jobs/([1-9]\d*)(?:/([a-z]+))?")
 MAX_CURSOR = 9_223_372_036_854_775_807
 PANEL_OPERATIONS = ("mode", "headroom", "reminder", "uncertainty", "estimate", "priority", "end-manual")
+# The job channel: a supervisor proves its lease, never a principal.
+CHANNEL = (*SIGNALS, "console")
 VIEWS = {"/api/snapshot": None, "/v1/snapshot": None, "/v1/forecast": "forecast",
          "/api/graph": "graph", "/api/problems": "problems"}
 
@@ -76,25 +79,37 @@ class Api:
         self.store = engine.store
         self.instance = instance
 
-    def request(self, uri, token, body=None):
+    def verifier(self, identity, method, uri):
+        """The stored verifier that keys this request's proof, or None. Never a credential."""
+        if identity != LEASE:
+            return verifier(self.engine, identity)
+        match = ITEM.fullmatch(uri.partition("?")[0])
+        if method != "POST" or not match or match[2] not in CHANNEL:
+            return None
+        with self.store.lock:
+            lease = self.store.lease(int(match[1]))
+        return lease and lease["verifier"]
+
+    def request(self, uri, key, body=None):
+        """Serve a request that proved the stored verifier `key` of a principal or a lease."""
         path, query = parse(uri)
         match = ITEM.fullmatch(path)
         if body is not None:
             check(not query and isinstance(body, dict), "Expected an object and no query")
-            if match and match[2] in (*SIGNALS, "console"):
-                return self._signal(match, token, body)
-        actor = identify(self.engine, token)
+            if match and match[2] in CHANNEL:
+                return self._signal(match, key, body)
+        actor = identify(self.engine, key)
         if body is None:
             return self.read(actor, path, query)
         return self.write(actor, path, body)
 
-    def _signal(self, match, token, body):
+    def _signal(self, match, key, body):
         ticket = int(match[1])
         if match[2] == "console":
             with self.store.lock:
                 return self.engine.console.poll(self.store.get(ticket), self.engine.clock(),
-                                                self.store.lease(ticket), token, body)
-        return dict(action=self.engine.signal(ticket, token, match[2], body))
+                                                self.store.lease(ticket), key, body)
+        return dict(action=self.engine.signal(ticket, key, match[2], body))
 
     def _events(self, actor, query):
         _operator(actor)

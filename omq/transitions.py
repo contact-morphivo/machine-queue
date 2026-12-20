@@ -43,10 +43,10 @@ def _start(store, job, lease, body, now):
     store.save(job, "started", now.now, generation=job["attempt"])
 
 
-def signal(store, ticket, token, operation, body, now):
+def signal(store, ticket, key, operation, body, now):
     fields(body, ("generation", *SIGNALS[operation]))
     lease = store.lease(ticket)
-    verify(lease, token, integer(body.get("generation"), 1))
+    verify(lease, key, integer(body.get("generation"), 1))
     job = store.get(ticket)
     if operation == "start":
         _start(store, job, lease, body, now)

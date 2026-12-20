@@ -4,7 +4,7 @@ from http.client import HTTPConnection
 from http import HTTPStatus
 import json
 
-from . import CONFLICT, EXIT_FAILURE, LOOPBACK, TIMEOUT, Fault, canonical, check
+from . import CONFLICT, EXIT_FAILURE, FORBIDDEN, LOOPBACK, TIMEOUT, Fault, canonical, check, digest, proofs
 from .config import connect_info, read
 
 SIGNAL_EXIT = 128
@@ -27,15 +27,35 @@ def copy_page(send, endpoint, offset, output):
     return page
 
 
-def request(info, path, body=None):
-    connection = HTTPConnection(LOOPBACK, info["port"], timeout=TIMEOUT)
-    headers = {"Authorization": "Bearer " + info["token"], "X-OMQ-Machine": info["machine"],
-               "X-OMQ-Instance": info["instance"], "Content-Type": "application/json",
-               "Accept": "application/json, text/event-stream"}
+def _challenge(port):
+    connection = HTTPConnection(LOOPBACK, port, timeout=TIMEOUT)
     try:
-        data = canonical(body).encode() if body is not None else None
-        connection.request("POST" if data else "GET", path, body=data, headers=headers)
+        connection.request("GET", proofs.CHALLENGE_PATH)
         response = connection.getresponse()
+        data = response.read(proofs.CHALLENGE_REPLY_BYTES + 1)
+        reply = json.loads(data) if response.status == HTTPStatus.OK and len(data) <= proofs.CHALLENGE_REPLY_BYTES else None
+    except ValueError:
+        reply = None
+    finally:
+        connection.close()
+    return proofs.offered(reply)
+
+
+def request(info, path, body=None):
+    """One exchange in which neither side reveals the credential or its verifier."""
+    challenge = _challenge(info["port"])
+    nonce = proofs.nonce()
+    data = canonical(body).encode() if body is not None else None
+    method = "POST" if data else "GET"
+    connection = HTTPConnection(LOOPBACK, info["port"], timeout=TIMEOUT)
+    headers = {"Authorization": proofs.authorization(info["verifier"], info["id"], challenge, nonce, method, path),
+               "X-OMQ-Machine": info["machine"], "X-OMQ-Instance": info["instance"],
+               "Content-Type": "application/json", "Accept": "application/json, text/event-stream"}
+    try:
+        connection.request(method, path, body=data, headers=headers)
+        response = connection.getresponse()
+        expected = proofs.server_proof(info["verifier"], info["id"], challenge, nonce)
+        check(proofs.same(response.getheader(proofs.HEADER), expected), proofs.UNPROVEN, FORBIDDEN)
         reply = json.loads(response.read() or b"{}")
         if response.status not in (HTTPStatus.OK, HTTPStatus.NO_CONTENT, HTTPStatus.ACCEPTED):
             raise Fault(reply.get("error", "Machine queue refused the request"), response.status)
@@ -53,7 +73,7 @@ def call(home, client, path, body=None):
 def channel(home, launch, action, **data):
     info = read(home / "runtime.json")
     check(info["machine"] == launch["machine"], "Wrong machine", CONFLICT)
-    info["token"] = launch["token"]
+    info.update(id=proofs.LEASE, verifier=digest(launch["token"]))
     path = f"/v1/jobs/{launch['ticket']}/{action}"
     return request(info, path, dict(data, generation=launch["generation"]))
 

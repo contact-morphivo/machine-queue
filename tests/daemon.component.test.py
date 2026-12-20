@@ -4,6 +4,7 @@ from unittest import TestCase
 from unittest.mock import patch, Mock
 import sqlite3
 
+from omq import digest
 from omq import CONFLICT, LEASE_SECONDS, Fault
 from omq.engine import Engine
 from omq.leases import receipt
@@ -66,7 +67,7 @@ class Transactions(TestCase):
         self.assertEqual(db.get(1)["state"],"unconfirmed")
         self.assertEqual(new.launch.call_args.args[0]["ticket"],2)
         with self.assertRaises(Fault):
-            new.signal(1,intent["token"],"start",{"generation":1,"pid":42,"born":1})
+            new.signal(1,digest(intent["token"]),"start",{"generation":1,"pid":42,"born":1})
         self.assertEqual(new.mutate(self.owner,"submit",request("same",exclusive=True))["ticket"],1)
         new.launch.assert_called_once()
 
@@ -76,7 +77,7 @@ class Transactions(TestCase):
         self.engine.step()
         task = self.engine.launch.call_args.args[0]
         def signal(op, **args):
-            return self.engine.signal(1,task["token"],op,dict(generation=1,**args))
+            return self.engine.signal(1,digest(task["token"]),op,dict(generation=1,**args))
         signal("start",pid=42,born=1)
         self.engine.mutate(self.owner,"cancel",dict(revision=3),1)
         descendant = Mock(pid=47)
@@ -97,8 +98,8 @@ class Transactions(TestCase):
         self.engine.step()
         task = self.engine.launch.call_args.args[0]
         token = task["token"]
-        self.engine.signal(1,token,"start",dict(generation=1,pid=42,born=100))
+        self.engine.signal(1,digest(token),"start",dict(generation=1,pid=42,born=100))
         self.engine.mutate(self.owner,"inventory",{"active":[],"ended":["ctx_X"]})
         self.assertTrue(self.store.get(1)["orphan"])
-        self.assertEqual(self.engine.signal(1,token,"heartbeat",dict(generation=1,serial=1)), "run")
+        self.assertEqual(self.engine.signal(1,digest(token),"heartbeat",dict(generation=1,serial=1)), "run")
         self.assertIsNotNone(self.store.lease(1))

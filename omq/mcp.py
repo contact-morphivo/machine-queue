@@ -138,8 +138,8 @@ def _initialize(params):
                 serverInfo=dict(name="machine_queue", version="0.2.0"))
 
 
-def rpc(api, token, body):
-    actor = identify(api.engine, token)
+def rpc(api, key, body):
+    actor = identify(api.engine, key)
     if malformed(body):
         return _response({}, INVALID_REQUEST, "Invalid JSON-RPC request")
     method, params = body["method"], body.get("params", {})

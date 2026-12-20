@@ -9,6 +9,7 @@ import sys
 import time
 import uuid
 
+from . import proofs
 from . import (CONFLICT, FORBIDDEN, LOOPBACK, MAX_PORT, POLL_SECONDS, REQUEST_LIMIT, TIMEOUT,
                Fault, canonical, check, integer)
 from .alerts import Alerts
@@ -36,19 +37,32 @@ def object_body(data):
         raise Fault("Invalid JSON") from error
 
 
-def authenticate_request(server, headers, route):
+def local_request(server, headers):
     for name in ("Host", "Authorization", "X-OMQ-Machine", "X-OMQ-Instance", "Content-Length", "Content-Type"):
         check(len(headers.get_all(name, [])) <= 1, "Duplicate headers")
     check(headers.get("Host") == f"{LOOPBACK}:{server.server_port}" and "Origin" not in headers,
           "Local client required", FORBIDDEN)
     check("Transfer-Encoding" not in headers, "Unexpected transfer encoding")
-    key = headers.get("Authorization", "")
-    check(key.startswith("Bearer "), "Credentials required", FORBIDDEN)
+
+
+def authenticate_request(server, headers, method, target):
+    """The verifier the request proved and the proof for its reply. The credential never travels."""
+    local_request(server, headers)
+    identity, challenge, nonce, proof = proofs.parse(headers.get("Authorization"))
+    # Take the challenge first: a wrong proof also spends it.
+    fresh = server.challenges.take(challenge)
+    verifier = server.api.verifier(identity, method, target)
+    check(fresh and verifier and proofs.same(proof, proofs.client_proof(verifier, identity, challenge, nonce,
+                                                                        method, target)),
+          "Invalid credentials", FORBIDDEN)
+    return verifier, proofs.server_proof(verifier, identity, challenge, nonce)
+
+
+def current(server, headers, route):
     api = server.api
     if route != "/mcp":
         check(api.engine.config["machine"] == headers.get("X-OMQ-Machine") and
               api.instance == headers.get("X-OMQ-Instance"), "Stale machine or instance", CONFLICT)
-    return key.removeprefix("Bearer ")
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -68,7 +82,12 @@ class Handler(BaseHTTPRequestHandler):
         return object_body(data)
 
     def _dispatch(self, write):
-        key = authenticate_request(self.server, self.headers, self.path)
+        method = "POST" if write else "GET"
+        if not write and self.path == proofs.CHALLENGE_PATH:
+            local_request(self.server, self.headers)
+            return HTTPStatus.OK, dict(challenge=self.server.challenges.issue())
+        key, self.proven = authenticate_request(self.server, self.headers, method, self.path)
+        current(self.server, self.headers, self.path)
         body = self._body() if write else None
         if self.path == "/mcp":
             return self._mcp(key, body)
@@ -88,6 +107,7 @@ class Handler(BaseHTTPRequestHandler):
         return (HTTPStatus.OK if result else HTTPStatus.ACCEPTED), result
 
     def _respond(self, write):
+        self.proven = None
         try:
             code, result = self._dispatch(write)
         except Fault as fault:
@@ -103,6 +123,8 @@ class Handler(BaseHTTPRequestHandler):
         if code == HTTPStatus.METHOD_NOT_ALLOWED:
             self.send_header("Allow", "POST")
         self.send_header("X-OMQ-Instance", self.server.api.instance)
+        if self.proven:
+            self.send_header(proofs.HEADER, self.proven)
         self.end_headers()
         if data:
             self.wfile.write(data)
@@ -119,6 +141,10 @@ class Server(ThreadingHTTPServer):
     # POSIX needs SO_REUSEADDR for a prompt restart while sockets are in TIME_WAIT.
     # On Windows it can let a second listener bind to the same endpoint.
     allow_reuse_address = os.name == "posix"
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.challenges = proofs.Challenges()
 
     def service_actions(self):
         # A burst of log followers must not cause a process scan per request.

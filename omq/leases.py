@@ -30,8 +30,9 @@ def expired(lease, clock):
     return lease["boot"] != clock.boot or clock.mono >= lease["deadline"]
 
 
-def verify(lease, token, generation):
-    check(lease and lease["generation"] == generation and valid_secret(token, lease["verifier"]),
+def verify(lease, key, generation):
+    """The request proved this generation's lease verifier `key`."""
+    check(lease and lease["generation"] == generation and hmac.compare_digest(key, lease["verifier"]),
           "Invalid or retired lease", FORBIDDEN)
 
 

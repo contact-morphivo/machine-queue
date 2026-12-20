@@ -2,6 +2,7 @@ from concurrent.futures import Future
 from unittest import TestCase
 from unittest.mock import Mock
 
+from omq import digest
 from omq.alerts import Alerts
 from omq.api import Api
 from omq.config import read
@@ -23,7 +24,7 @@ class Reminders(TestCase):
         engine.mutate(actor(), "submit", request(estimate=8))
         engine.step()
         grant = engine.launch.call_args[0][0]
-        engine.signal(1, grant["token"], "start", dict(generation=1, pid=42, born=101))
+        engine.signal(1, digest(grant["token"]), "start", dict(generation=1, pid=42, born=101))
         send = Mock(return_value="sent")
         clock = engine.clock()
         pump = Alerts(engine, immediate, send)
@@ -61,7 +62,7 @@ class Reminders(TestCase):
                                                    description="Test runtime notifications."))
             engine.step()
             task = engine.launch.call_args[0][0]
-            engine.signal(i, task["token"], "start", dict(generation=1, pid=40 + i, born=101))
+            engine.signal(i, digest(task["token"]), "start", dict(generation=1, pid=40 + i, born=101))
         cli = Mock(side_effect=[
             Mock(returncode=0, stdout=b'{"ok":true,"result":{"dispatchId":"ctx_999999999999","runId":"run_demo"}}'),
             Mock(returncode=0, stdout=b'{"ok":true,"result":{}}')
@@ -79,12 +80,12 @@ class Reminders(TestCase):
     def test_restart_reestimate_and_interval_change_share_the_original_clock(self):
         engine = service(self)
         api = Api(engine, "server")
-        panel = read(engine.home / "panel.json")["token"]
+        panel = digest(read(engine.home / "panel.json")["token"])
         clock = engine.clock()
         engine.mutate(actor(), "submit", request(dispatch="ctx_test", estimate=10, description="Test reminders."))
         engine.step()
         grant = engine.launch.call_args[0][0]
-        engine.signal(1, grant["token"], "start", dict(generation=1, pid=42, born=101))
+        engine.signal(1, digest(grant["token"]), "start", dict(generation=1, pid=42, born=101))
         send = Mock(return_value="sent")
         pump = Alerts(engine, immediate, send)
         clock.advance(40)

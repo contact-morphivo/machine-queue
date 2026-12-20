@@ -22,13 +22,15 @@ class Configuration(TestCase):
         private_write(self.home / "runtime.json", {"port": 8761, "instance": "1", "machine": config["machine"]})
         for actor in ("owner", "orchestrator", "panel", "agent"):
             runtime = connect_info(self.home, actor)
-            self.assertEqual(authenticate(config, runtime["token"])["id"], actor)
+            self.assertEqual(authenticate(config, runtime["verifier"])["id"], actor)
+            self.assertEqual(runtime["id"], actor)
+            self.assertNotIn("token", runtime)
         with self.assertRaises(Fault):
             authenticate(config, "invalid")
         with self.assertRaises(Fault):
             connect_info(self.home, "../name")
         self.assertNotIn("token", read(self.home / "orca.json"))
-        self.assertNotIn(connect_info(self.home, "owner")["token"], str(config))
+        self.assertNotIn(read(self.home / "owner.json")["token"], str(config))
 
     def test_config_validation_and_writer_lock(self):
         config = initialize(self.home, 1, 2, 0, 0)

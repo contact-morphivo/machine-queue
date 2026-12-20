@@ -3,6 +3,7 @@ import sqlite3
 from unittest import TestCase
 from unittest.mock import Mock, patch
 
+from omq import digest
 from omq.alerts import Alerts, due, warning
 from support import actor, job, request, service
 
@@ -56,7 +57,7 @@ class Delivery(TestCase):
         self.engine.mutate(actor(), "submit", request(estimate=3, dispatch="ctx_w", description="Check delivery."))
         self.engine.step()
         task = self.engine.launch.call_args[0][0]
-        self.engine.signal(1, task["token"], "start", dict(generation=1, pid=44, born=101))
+        self.engine.signal(1, digest(task["token"]), "start", dict(generation=1, pid=44, born=101))
         self.clock.advance(34)
 
     def test_concurrent_ticks_claim_once_and_handoff_cannot_edit_the_process(self):

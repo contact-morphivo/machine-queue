@@ -1,4 +1,5 @@
 from unittest import TestCase
+from omq import digest
 from omq import Fault
 from omq.api import Api
 from omq.config import read
@@ -16,7 +17,7 @@ class MachineTools(TestCase):
         self.host = dict(machine=self.config["machine"], instance="server")
 
     def send(self, method, params=None, client="agent"):
-        token = read(self.engine.home / (client+".json"))["token"]
+        token = digest(read(self.engine.home / (client+".json"))["token"])
         return rpc(self.api,token,dict(jsonrpc="2.0",id=4,method=method,params=params or {}))
 
     def tool(self, name, args=None, who="agent"):
@@ -28,7 +29,7 @@ class MachineTools(TestCase):
         init = self.send("initialize",dict(protocolVersion="future"))["result"]
         self.assertIn("tools",init["capabilities"])
         self.assertEqual(init["protocolVersion"],VERSIONS[0])
-        token = read(self.engine.home / "agent.json")["token"]
+        token = digest(read(self.engine.home / "agent.json")["token"])
         self.assertIsNone(rpc(self.api,token,dict(jsonrpc="2.0",method="notifications/initialized")))
         self.assertEqual(self.send("ping")["result"],{})
         self.assertEqual(self.send("unsupported")["error"]["code"],NOT_SUPPORTED)
@@ -102,7 +103,7 @@ class MachineTools(TestCase):
 
     def test_submit_recipe_estimate_history_scope_and_no_raw_exec(self):
         initial = self.tool("snapshot")["structuredContent"]
-        self.assertEqual(initial, self.api.request("/v1/snapshot", read(self.engine.home / "agent.json")["token"]))
+        self.assertEqual(initial, self.api.request("/v1/snapshot", digest(read(self.engine.home / "agent.json")["token"])))
         self.assertEqual(initial["status"]["instance"],"server")
         self.assertEqual(initial["recipes"],{"local":{"test":"job"}})
         self.assertNotIn("private",str(initial))

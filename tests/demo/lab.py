@@ -4,6 +4,7 @@ from datetime import datetime, timezone
 from threading import Thread
 from types import SimpleNamespace
 
+from omq import digest
 from omq import LEASE_SECONDS, LOOPBACK, MINUTE, POLL_SECONDS, TIMEOUT
 from omq.api import Api
 from omq.client import call, supervisor
@@ -107,7 +108,7 @@ class Host:
             self.clock.now += delta
             self.clock.mono += delta
             for ticket, task in self.tasks.items():
-                self.engine.signal(ticket, task["token"], "heartbeat",
+                self.engine.signal(ticket, digest(task["token"]), "heartbeat",
                                    dict(generation=task["generation"], serial=self.clock.mono))
         self.step()
 

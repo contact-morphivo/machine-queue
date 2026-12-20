@@ -38,9 +38,9 @@ class Engine:
                 return operations.edit(self.store, actor, ticket, operation, body, now.now)
             raise Fault("Unknown operation", NOT_FOUND)
 
-    def signal(self, ticket, token, operation, body):
+    def signal(self, ticket, key, operation, body):
         with self.store.tx():
-            return transitions.signal(self.store, ticket, token, operation, body, self.clock())
+            return transitions.signal(self.store, ticket, key, operation, body, self.clock())
 
     def _limits(self):
         state = self.store.settings()

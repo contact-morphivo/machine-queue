@@ -13,10 +13,10 @@ class Lease(TestCase):
     def test_owner_proof_separated_from_renewal_and_fenced_by_generation(self):
         self.assertNotIn(self.token, str(self.lease))
         self.assertFalse(expired(self.lease, self.now))
-        verify(self.lease, self.token, 1)
-        for token, generation in (("x", 1), (scope(self.token), 1), (self.token, 2)):
+        verify(self.lease, digest(self.token), 1)
+        for key, generation in (("x", 1), (self.token, 1), (digest(scope(self.token)), 1), (digest(self.token), 2)):
             with self.assertRaises(Fault):
-                verify(self.lease, token, generation)
+                verify(self.lease, key, generation)
         self.now.advance(LEASE_SECONDS)
         self.assertTrue(expired(self.lease, self.now))
         with self.assertRaises(Fault):

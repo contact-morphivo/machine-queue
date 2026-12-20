@@ -90,10 +90,10 @@ class Console:
             session.push(body, now)
         return {}
 
-    def poll(self, job, now, lease, token, body):
+    def poll(self, job, now, lease, key, body):
         fields(body, ("generation",))
         _check(job, body)
-        verify(lease, token, job["attempt"])
+        verify(lease, key, job["attempt"])
         check(not expired(lease, now), "Expired grant", CONFLICT)
         session = self._session(job, now)
         return session.drain() if session else {}

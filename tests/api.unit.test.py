@@ -1,4 +1,5 @@
 from unittest import TestCase
+from omq import digest
 from omq import CONFLICT, FORBIDDEN, NOT_FOUND, Fault
 from omq.api import Api, parse
 from omq.config import read
@@ -15,7 +16,7 @@ class ApiTest(TestCase):
         self.panel = self.token("panel")
 
     def token(self, name):
-        return read(self.engine.home / (name + ".json"))["token"]
+        return digest(read(self.engine.home / (name + ".json"))["token"])
 
     def call(self, uri, body=None, token=None):
         return self.api.request(uri, token or self.owner, body)
@@ -173,7 +174,7 @@ class ApiTest(TestCase):
         body = dict(generation=1, pid=22, born=101.2)
         with self.assertRaises(Fault):
             self.call("/v1/jobs/1/start", body)
-        self.assertEqual(self.call("/v1/jobs/1/start", body, task["token"]), dict(action="run"))
+        self.assertEqual(self.call("/v1/jobs/1/start", body, digest(task["token"])), dict(action="run"))
         artifacts(self.engine.home).mkdir()
         files(self.engine.home, 1, 1).write_bytes(b"abc")
         self.assertEqual(self.call("/v1/jobs/1/logs?offset=1"), dict(data="YmM=", offset=3, finished=False))
