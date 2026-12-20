@@ -168,7 +168,7 @@ export class MachineQueues implements QueueSource {
   // when both sides leave no doubt: one configured peer and one paired runtime without the bridge.
   private relayed(target: Target, machines: Settings['machines']) {
     if (target.name === local.name) return false
-    if (target.name in machines) return true
+    if (Object.hasOwn(machines, target.name)) return true
     const peers = Object.keys(machines).filter(name => name !== local.name)
     const direct = this.targets.filter(row => row.id !== local.id && !row.bridge)
     return peers.length === 1 && direct.length === 1 && direct[0].id === target.id

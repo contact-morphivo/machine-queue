@@ -96,6 +96,28 @@ test('coalesces reads, suppresses duplicate updates, reports errors and never re
   assert.ok(stopped)
 })
 
+test('a refresh asked during a plain read gets a read with a fresh scan, not the plain one', async t => {
+  const orca = mockOrca()
+  const peer = machine()
+  const asked: boolean[] = []
+  let release = () => {}
+  const stop = connect(orca.api, {
+    async read(refresh: boolean) {
+      asked.push(refresh)
+      if (asked.length === 1) await new Promise<void>(done => { release = done })
+      return [peer]
+    },
+    async priority() { return { ok: true } },
+    close() {}
+  }, fakeCli())
+  t.after(stop)
+  const plain = orca.read()
+  const fresh = [orca.read(undefined, true), orca.read(undefined, true)]
+  release()
+  await Promise.all([plain, ...fresh])
+  assert.deepEqual(asked, [false, true])
+})
+
 test('a session report can bind a waiting job to a known dispatch without guessing names', async t => {
   const host = machine()
   const orca = mockOrca()

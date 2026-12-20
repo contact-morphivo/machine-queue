@@ -111,6 +111,12 @@ test('a human request can open only the unique live assignment and matching side
   assert.equal(reviewTarget(m, dispatchId)?.id, space.id)
   assert.equal(reviewTarget(m, undefined), undefined)
   assert.equal(reviewTarget(m, 'other'), undefined)
+  // A request about a ticket links only to the worker whose worktree runs that ticket.
+  m.worktrees = { 7: 'another/tree' }
+  assert.equal(reviewTarget(m, dispatchId, 7), undefined)
+  m.worktrees = { 7: worker.path }
+  assert.equal(reviewTarget(m, dispatchId, 7)?.id, space.id)
+  assert.equal(reviewTarget(m, dispatchId, 8)?.id, space.id)
   m.spaces.push({ ...space, id: 'second' })
   assert.equal(reviewTarget(m, dispatchId), undefined)
   m.spaces.pop()

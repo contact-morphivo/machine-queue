@@ -79,7 +79,7 @@ function review(node: HTMLElement, { machine, item }: Request, navigate?: Naviga
   if (jump && ticket && machine.snapshot?.jobs.running.some(job => job.ticket === ticket)) {
     button(node, t('jump') + ' #' + ticket, () => jump(machine.id, ticket)).className = 'showTicket'
   }
-  const space = reviewTarget(machine, dispatchId)
+  const space = reviewTarget(machine, dispatchId, item.ticket)
   if (!space) return line(node, 'p', t('noWorkerLink'), 'hint')
   if (!navigate) return line(node, 'p', t('pickSidebar', space.name, space.badge || machine.name), 'hint')
   const caption = space.badge ? t('findSpace', space.name) : t('openWorker', space.name) + ' ↗'

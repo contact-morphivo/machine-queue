@@ -39,6 +39,23 @@ test('every ticket number from a provider is a positive integer before it reache
   assert.throws(() => snapshot(kindless), ReadError)
 })
 
+test('a job field of the wrong type rejects the snapshot before it reaches linking or the panel', () => {
+  const fields: [string, unknown][] = [['worktree', 7], ['branch', {}], ['pid', 'x'], ['alive', 'yes'], ['priority', 1.5],
+    ['cores', -1], ['mem_gb', '4'], ['gpu_slots', true], ['exclusive', 1], ['dispatchId', 3], ['state', 9],
+    ['waits_for', [0]], ['waits_for', ['13']]]
+  for (const [field, value] of fields) {
+    const state = sample()
+    Object.assign(state.jobs.waiting[0], { [field]: value })
+    assert.throws(() => snapshot(state), ReadError, field)
+  }
+  const state = sample()
+  Object.assign(state.jobs.waiting[0], { worktree: null, branch: null, cores: null, priority: null, exclusive: null })
+  assert.doesNotThrow(() => snapshot(state))
+  const nulls = sample()
+  nulls.jobs.running = [null as never]
+  assert.throws(() => snapshot(nulls), ReadError)
+})
+
 test('a body above the byte limit is refused while streaming, a declared one before reading', async () => {
   assert.deepEqual(await boundedJson(Response.json({ ok: 1 }), 64), { ok: 1 })
   const big = JSON.stringify({ text: 'x'.repeat(100) })

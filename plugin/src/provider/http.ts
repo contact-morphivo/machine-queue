@@ -17,8 +17,16 @@ export type Dashboard = {
 }
 
 const positive = (value: number) => Number.isSafeInteger(value) && value > 0
-const validJob = (job: Job) => positive(job.ticket) && validDetails(job) && typeof job.label === 'string' &&
-  typeof job.why === 'string' && Array.isArray(job.waits_for) && Number.isFinite(job.since) &&
+const absent = (value: unknown) => value === null || value === undefined
+const amount = (value: unknown) => absent(value) || (typeof value === 'number' && Number.isFinite(value) && value >= 0)
+const string = (value: unknown) => absent(value) || typeof value === 'string'
+const flag = (value: unknown) => absent(value) || typeof value === 'boolean'
+// Every field the panel reads or links on has its declared type, so one bad row cannot break a poll.
+const validShape = (job: Job) => (absent(job.pid) || Number.isSafeInteger(job.pid)) && flag(job.alive) &&
+  (absent(job.priority) || Number.isSafeInteger(job.priority)) && [job.cores, job.mem_gb, job.gpu_slots].every(amount) &&
+  flag(job.exclusive) && [job.worktree, job.branch, job.dispatchId, job.state].every(string)
+const validJob = (job: Job) => !!job && positive(job.ticket) && validShape(job) && validDetails(job) &&
+  typeof job.label === 'string' && typeof job.why === 'string' && tickets(job.waits_for) && Number.isFinite(job.since) &&
   (job.progress == null || validProgress(job.progress)) &&
   (job.estimate_seconds == null || positive(job.estimate_seconds)) &&
   (job.history_seconds == null || positive(job.history_seconds))
@@ -111,7 +119,11 @@ export class HttpQueue {
       if (error instanceof Error && error.name === 'TimeoutError') throw new ReadError(t('timedOut', timeout.http / second))
       throw new ReadError(t('offline') + (code ? ' · ' + code : ''))
     }
-    if (!response.ok) throw new ReadError(`HTTP ${response.status}`)
+    if (!response.ok) {
+      // Release the connection. An error body is never read.
+      await response.body?.cancel().catch(() => undefined)
+      throw new ReadError(`HTTP ${response.status}`)
+    }
     return boundedJson(response) as Promise<never>
   }
 
@@ -151,6 +163,8 @@ export class HttpQueue {
       body: JSON.stringify(payload), redirect: 'error',
       signal: AbortSignal.any([signal, AbortSignal.timeout(timeout.post)])
     })
+    // Only the status matters. Release the connection without reading the body.
+    await response.body?.cancel().catch(() => undefined)
     switch (response.status) {
       case httpStatus.changed: return { ok: true }
       case httpStatus.conflict: return invalid(action === 'priority' ? stale() : t('editConflict'))

@@ -58,11 +58,14 @@ export function requests(machine: Machine): Review[] {
   return [...ready, ...(state.reviews ?? [])]
 }
 
-// Use only the host inventory. A reminder's display name is supplied by its author.
-export function reviewTarget(machine: Machine, dispatchId?: string) {
+// Use only the host inventory. A reminder's display name and dispatch ID are supplied by its author,
+// so a request tied to a ticket links only when that ticket's worktree is the claimed worker's own.
+export function reviewTarget(machine: Machine, dispatchId?: string, ticket?: number) {
   if (!dispatchId) return
   const owners = machine.workers.filter(w => w.dispatchId === dispatchId)
   if (owners.length !== 1) return
+  const path = ticket === undefined ? undefined : machine.worktrees[ticket]
+  if (path && path !== owners[0].path) return
   const matches = machine.spaces?.filter(space => space.path === owners[0].path)
   return matches?.length === 1 ? matches[0] : undefined
 }

@@ -39,7 +39,7 @@ export function mockOrca() {
     api, badges, ports, spaces, opened, failWorkspace: () => { fail = true },
     changed: () => changed?.(), open: () => request('queue.open'),
     focus: (data: Focus) => request<Result>('queue.focus', data),
-    read: (locale?: string) => request<Machine[]>('queue.read', { locale }),
+    read: (locale?: string, refresh?: boolean) => request<Machine[]>('queue.read', { locale, refresh }),
     priorities: () => request<Level[]>('queue.priorities'),
     local: () => request<Snapshot>('queue.local'),
     progress: (report: Report) => request<Result>('queue.progress', report),

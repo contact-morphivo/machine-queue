@@ -1,4 +1,5 @@
 import { strict as assert } from 'node:assert'
+import { readFileSync } from 'node:fs'
 import { test } from 'node:test'
 import { setLanguage } from '../messages.ts'
 setLanguage('pl')
@@ -254,4 +255,21 @@ test('a paired runtime named differently from the project still reaches only the
   assert.ok(peer.snapshot, peer.error)
   assert.ok(urls.includes(`http://127.0.0.1:${port}/api/peer/snapshot`))
   assert.ok(!urls.some(url => url.includes('peer.test')))
+})
+
+test('a runtime named after an inherited object key is not taken for a configured peer', async t => {
+  const { config } = project(t)
+  const hosts = JSON.parse(readFileSync(config.hosts, 'utf8'))
+  hosts.machines.Linux = { host: 'third.test', fallback: '192.0.2.3' }
+  writeFileSync(config.hosts, JSON.stringify(hosts))
+  const urls: string[] = []
+  const named = (async (args: string[]) => args.slice(0, 2).join(' ') === 'host name'
+    ? { platform: 'other', machineName: 'toString' } : fakeCli()(args)) as Cli
+  const queues = new MachineQueues(config, assert.fail, { cpu: async s => s, run: named,
+    request: async url => { urls.push(String(url)); return Response.json(sample()) } })
+  t.after(() => queues.close())
+  const [peer] = await queues.read(false)
+  assert.equal(peer.name, 'toString')
+  assert.equal(peer.snapshot, null)
+  assert.ok(!urls.some(url => url.includes('/api/peer/')))
 })

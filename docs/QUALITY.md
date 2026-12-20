@@ -11,8 +11,8 @@ The hook installer preserves unrelated pre-commit hooks.
 | Level | Command | Scope and evidence |
 | --- | --- | --- |
 | 1 · Commit | `bash tools/quality.sh gate` | Export the exact index into a temporary directory, compare changed lines against HEAD and run static checks and instrumented unit and component tests. |
-| 3 · Before main | `bash tools/quality.sh merge` | Fetch `origin/main` first. Check the branch from its merge base including local edits. Build TypeScript, validate the manifest and check the plugin with Orca. |
-| 4 · Before release | `bash tools/quality.sh check` | Also exercise integration tests and run Orca's own test runner. |
+| 3 · Before main | `bash tools/quality.sh merge` | Fetch `origin/main` first. Check the branch from its merge base including local edits. Build TypeScript, validate the manifest, check the plugin with Orca and run the integration tests (about a minute). |
+| 4 · Before release | `bash tools/quality.sh check` | Also run Orca's own test runner. |
 | Record a milestone | `bash tools/quality.sh check --record` | Append a successful measurement to [quality-history.csv](quality-history.csv). Commit this row with the measured change. |
 | Lock improvements | `bash tools/quality.sh tighten` | Run level 4, then write stricter measured limits only. Review and stage the resulting JSON. |
 

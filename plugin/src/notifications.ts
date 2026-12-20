@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto'
 import type { OrcaWorkerApi } from 'orca/worker'
 import { requests } from './assignments.ts'
-import { notificationLimit, stageLimit } from './constants.ts'
+import { noticeBurst, notificationLimit, stageLimit } from './constants.ts'
 import { connected, type Job, type Machine, type Review } from './protocol.ts'
 import { t } from './messages.ts'
 
@@ -27,6 +27,7 @@ function collect(machines: Machine[]) {
     const jobs = [...state.jobs.running, ...state.jobs.waiting]
     for (const review of requests(host)) {
       const job = jobs.find(row => row.ticket === review.ticket)
+      if (notices.size >= notificationLimit) return notices
       const identity = JSON.stringify([host.id, review.ticket ?? review.id])
       const id = createHash('sha256').update(identity).digest('hex')
       notices.set(id, content(host.name, review, job))
@@ -69,10 +70,13 @@ export function notifications(orca: OrcaWorkerApi, active = () => true) {
     await orca.host.call('storage.set', { key, value })
     seen = new Set(value)
     if (settings.humanNotifications === false) return
-    for (const id of fresh) {
-      const notice = latest.get(id)
+    // A burst of requests (or a hostile peer) gets a few notifications and one summary, never a flood.
+    for (const id of fresh.slice(0, noticeBurst)) {
+      const notice = batch.get(id)
       if (notice && active()) await show(orca, notice)
     }
+    const rest = fresh.length - noticeBurst
+    if (rest > 0 && active()) await show(orca, { title: t('needsYou'), body: t('moreNeedYou', rest) })
   }
 
   return (machines: Machine[]) => {

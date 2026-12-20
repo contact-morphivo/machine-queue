@@ -36,7 +36,8 @@ export type Overrides = { localPort?: unknown; peerPort?: unknown }
 
 export function settings(config: Config, overrides: Overrides = {}, env = process.env): Settings {
   const value = JSON.parse(readFileSync(config.hosts, 'utf8'))
-  if (config.credential) {
+  // A local token goes only to the port of the installed service: no setting or variable redirects it.
+  if (config.credential || config.localToken) {
     overrides = {}
     env = {}
   }

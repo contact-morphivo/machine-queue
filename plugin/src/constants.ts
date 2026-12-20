@@ -34,6 +34,8 @@ export const history = { minimum: 3, keep: 9, recent: 50, classes: 64, maxGap: 2
   tolerancePercent: 20 }
 export const stageLimit = 120
 export const notificationLimit = 512
+/** Desktop notifications shown per poll. The rest are summed up in one more. */
+export const noticeBurst = 3
 export const percent = 100
 export const precision = 10
 export const hoursPerDay = 24

@@ -255,6 +255,7 @@ const messages = {
   unchanged: ['Unchanged', 'Bez zmian'],
   activeJobs: ['Queue', 'Kolejka'],
   needsYou: ['Needs you', 'Czeka na mnie'],
+  moreNeedYou: ['{0} more need you. Open the queue panel.', 'Kolejne prośby ({0}) czekają na mnie. Otwórz panel kolejki.'],
   manualPlanned: ['Manual step planned', 'Zaplanowano mój udział'],
   manualAt: ['Your turn ~{0}', 'Moja kolej ~{0}'],
   manualLater: ['Manual test planned. Check with the worker once it starts.', 'Zaplanowano test ręczny. Gdy ruszy, zajrzyj do rozmowy z agentem.'],

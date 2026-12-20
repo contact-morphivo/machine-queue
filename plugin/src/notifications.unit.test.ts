@@ -170,3 +170,17 @@ test('a ticket with both a manual window and a worker question has one inbox ent
   assert.equal(desk.messages.length, 1)
   assert.match(desk.messages[0].body, /Sunrise/)
 })
+
+test('a burst of requests shows a few notifications and one summary, and every one is stored as seen', async () => {
+  setLanguage('en')
+  const desk = desktop()
+  const notify = notifications(desk.api)
+  const host = machine()
+  host.snapshot!.reviews = Array.from({ length: 40 }, (_, i) => ({ ...review, id: 'burst-' + i }))
+  await notify([host])
+  assert.equal(desk.messages.length, 4)
+  assert.equal(desk.messages[3].body, '37 more need you. Open the queue panel.')
+  await notify([host])
+  assert.equal(desk.messages.length, 4)
+  assert.equal((desk.options.stored as string[]).length, 40)
+})

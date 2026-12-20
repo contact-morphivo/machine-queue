@@ -33,7 +33,7 @@ export async function focusWorkspace(orca: OrcaWorkerApi, current: Machine[], re
   if (!machine || !space || !permitted(orca)) return { ok: false, message: t('staleWorker') }
   if (request.reviewId !== undefined) {
     const item = requests(machine).find(row => row.id === request.reviewId)
-    if (reviewTarget(machine, item?.dispatchId)?.id !== space.id) return { ok: false, message: t('staleWorker') }
+    if (reviewTarget(machine, item?.dispatchId, item?.ticket)?.id !== space.id) return { ok: false, message: t('staleWorker') }
   }
   if (!space.badge) return activate(orca, machine, space, desktop)
 

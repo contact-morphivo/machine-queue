@@ -97,10 +97,9 @@ function run() {
     plugin('validate')
     plugin('check')
   }
-  if (mode === 'check' || mode === 'tighten') {
-    result.tests.integration = suite('integration').counts.integration
-    plugin('test')
-  }
+  // Integration runs before every merge too: a broken panel relay once stayed hidden behind the fast tier.
+  if (mode !== 'gate') result.tests.integration = suite('integration').counts.integration
+  if (mode === 'check' || mode === 'tighten') plugin('test')
   if (mode === 'tighten') save(thresholdPath, tighten(limits, result))
   if (process.argv[3] === '--record') record(result)
   result.elapsedMilliseconds = Math.round(performance.now() - started)

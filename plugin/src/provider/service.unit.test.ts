@@ -141,4 +141,8 @@ test('a project service token goes only to its own loopback API and is re-read f
     await assert.rejects(get(path))
   }
   assert.equal(seen.length, 3)
+  // No port setting or variable can point the token at another loopback listener.
+  const fixed = settings(secured, { localPort: port + 7, peerPort: port + 8 }, { OMQ_FIXTURE_PORT: String(port + 9) })
+  assert.equal(fixed.port, port)
+  assert.equal(fixed.peerPort, port)
 })

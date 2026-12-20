@@ -62,7 +62,17 @@ export function connect(orca: OrcaWorkerApi, source: QueueSource, run: Cli, book
     } catch { /* No status bar on a headless server. */ }
   }
 
-  function read(refresh = false) {
+  let refreshing = false
+  let again: Promise<Machine[]> | undefined
+  function read(refresh = false): Promise<Machine[]> {
+    // A refresh asked during a plain read must not reuse that read: it skipped the scan.
+    if (reading && refresh && !refreshing) {
+      return again ??= reading.catch(() => undefined).then(() => {
+        again = undefined
+        return read(true)
+      })
+    }
+    refreshing = reading ? refreshing : refresh
     reading ??= source.read(refresh).then(async machines => {
       await synchronize(machines, interval())
       readErrors = 0
@@ -142,7 +152,9 @@ export default async function activate(orca: OrcaWorkerApi,
     source.setPorts(options)
   }
   await apply()
-  const subscription = orca.settings.onDidChange(apply)
+  const subscription = orca.settings.onDidChange(() => {
+    apply().catch(() => orca.log('Settings change not applied. Keeping the previous settings.'))
+  })
   const book = reports()
   orca.panels.handle('queue.local', async (_, { signal }) => {
     const { observed: _session, ...state } = book.observe('local', await source.localState(signal))
