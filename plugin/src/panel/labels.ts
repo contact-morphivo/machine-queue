@@ -4,7 +4,7 @@ import { exclusiveMessage, lang, reason, t, type Message } from '../messages.ts'
 
 const units = minute / second
 const pad = (n: number) => String(n).padStart(2, '0')
-const names = new Set(['ctest', 'timing', 'window', 'verify', 'other'])
+const names = new Set(['build', 'ctest', 'timing', 'window', 'verify', 'other'])
 
 export const clockTime = (time: number) => new Date(time * second)
   .toLocaleTimeString(lang(), { hour: '2-digit', minute: '2-digit', hour12: false })
@@ -39,10 +39,13 @@ export function category(job: Job) {
 
 export function attempt(job: Job) {
   if (!job.attempt || !job.attempt_limit || job.attempt_limit <= 1) return ''
-  const status = job.retry_state === 'waiting' ? t('retryWaiting') :
+  const build = job.retry_reason === 'outside_build'
+  const wait = build ? t('waits') + ' ' + t('buildEnd') : t('retryWaiting')
+  const status = job.retry_state === 'waiting' ? wait :
     job.retry_state === 'contaminated' ? t('retryInvalid') : ''
   const pids = job.competing_pids?.join(', ')
-  return [t('attempt', job.attempt, job.attempt_limit), status, pids && t('gpuBusy', pids)].filter(Boolean).join(' · ')
+  const cause = pids && (build && job.retry_state === 'waiting' ? 'PID ' + pids : t(build ? 'buildBusy' : 'gpuBusy', pids))
+  return [t('attempt', job.attempt, job.attempt_limit), status, cause].filter(Boolean).join(' · ')
 }
 
 export function reservation(j: Job) {
@@ -54,6 +57,7 @@ export function reservation(j: Job) {
 }
 
 const pauseReasons: [string, Message][] = [
+  ['unregistered build active', 'buildEnd'],
   ['paused', 'resume'], ['his game', 'game'], ['other games', 'gpu'],
   ['memory:', 'ram'], ['busy:', 'lock'], ['needs ', 'cores'], ['all CPU reserved for the user', 'reserveCPU']
 ]

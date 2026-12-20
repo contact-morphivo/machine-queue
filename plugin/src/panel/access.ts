@@ -6,7 +6,10 @@ import { find, write } from './dom.ts'
 import { clockTime, title } from './labels.ts'
 
 function accessMode(job: Job) {
-  if (job.window) return { icon: '#lock', label: t('manualPause'), help: t('holdsAll') }
+  if (job.window) {
+    const label = job.exclusive ? t('manualPause') + ' · ' + t('exclusive') : t('manualPause')
+    return { icon: '#lock', label, help: t('holdsAll') }
+  }
   if (job.exclusive == null) return { icon: '#unknownAccess', label: t('unknownAccess'), help: t('unknownAccess') }
   if (job.exclusive) return { icon: '#lock', label: t('exclusive'), help: t('exclusiveHelp') }
   return { icon: '#group', label: t('sharedMode'), help: t('sharedHelp') }

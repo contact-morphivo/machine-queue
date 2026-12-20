@@ -41,6 +41,19 @@ test('retry status distinguishes a discarded measurement from a GPU wait and inc
   assert.equal(attempt({ ...task, competing_pids: [] }), 'Próba 2/3')
 })
 
+test('a provider can distinguish an untracked build from a competing game', () => {
+  const task = { ...job, class: 'build', attempt: 2, attempt_limit: 3, retry_reason: 'outside_build', competing_pids: [812] }
+  assert.equal(category(task), 'Kompilacja')
+  assert.equal(attempt({ ...task, retry_state: 'waiting' }), 'Próba 2/3 · Czeka na koniec kompilacji poza kolejką · PID 812')
+  const blocked = { ...job, waits_for: [], why: 'unregistered build active' }
+  assert.match(explanation(blocked, true), /kompilacji poza kolejką/)
+  setLanguage('en')
+  assert.equal(category(task), 'Build')
+  assert.match(attempt({ ...task, retry_state: 'contaminated' }), /interrupted.*[Bb]uild.*812/)
+  assert.match(explanation(blocked, true), /build outside the queue/)
+  setLanguage('pl')
+})
+
 test('uses server sample time and separates resources from priorities', () => {
   assert.equal(age(90, 100), '0:00')
   assert.equal(age(4705, 500), '1:10:05')

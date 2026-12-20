@@ -43,6 +43,22 @@ test('a clock marks a planned step and a person marks a live request independent
   assert.ok(!chart.querySelector('.humanFlag:not([hidden])'))
 })
 
+test('the same row can switch from a shared build to an exclusive manual window', ctx => {
+  const { doc } = panelDOM(ctx)
+  const card = doc.createElement('span')
+  const chart = doc.createElement('button')
+  const item = { ...job, class: 'build', window: false, exclusive: false }
+  renderAccess(card, item)
+  assert.equal(card.textContent, 'Współdzielone')
+  Object.assign(item, { class: 'window', window: true, exclusive: true })
+  renderAccess(card, item)
+  assert.match(card.textContent!, /Test ręczny.*na wyłączność/)
+  setLanguage('en')
+  renderAccess(chart, item, { label: '#14', running: true, state: sample() })
+  assert.match(chart.title, /Manual test.*Exclusive machine access/)
+  assert.equal(chart.querySelector('use')!.getAttribute('href'), '#lock')
+})
+
 test('the card and chart use the same reported mode even for a custom job category', ctx => {
   const { doc } = panelDOM(ctx)
   const card = doc.createElement('span')

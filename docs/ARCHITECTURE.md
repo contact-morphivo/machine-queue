@@ -72,6 +72,7 @@
 | Foreground job | A service-owned job whose client follows the log and waits for the exit status. |
 | Detached job | The same service-owned job after the client returns with its identifier. |
 | Attempt | One execution of a job. A rejected measurement can trigger another attempt. |
+| Untracked build | A compiler or build tool the provider reports outside a registered build. The host can reject an affected measurement. |
 | Generation | A monotonically increasing lease version that invalidates late messages from previous owners. |
 | Heartbeat | A renewal message for a single live lease generation. |
 | Project policy | Optional, explicitly trusted checks for conditions outside the generic resource model. |
@@ -349,6 +350,10 @@ the source supplies Unix seconds in `estimated_start`, `estimated_end` and
 `elapsed_seconds` and `estimate_seconds` are durations. Unknown values stay unknown.
 A provider may include a list of projected ticket groups and report repeated attempts,
 the affected processes and long exclusive batches. Only a source knows its retry policy.
+The panel displays a provider's `build` label and uses its `exclusive` flag for
+the access mode, including manual windows. When `retry_reason` is `outside_build`,
+`competing_pids` identifies the untracked build processes. Legacy providers
+can omit the reason for GPU contention.
 
 `status.scheduling_modes` advertises supported values. Older services that
 omit this list retain `priority`, `shortest` and `throughput`. The control and

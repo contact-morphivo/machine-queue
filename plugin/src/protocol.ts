@@ -78,6 +78,7 @@ export type Job = Interval & {
   attempt?: number
   attempt_limit?: number
   competing_pids?: number[]
+  retry_reason?: string | null
   retry_state?: 'waiting' | 'running' | 'contaminated' | null
   elapsed_seconds?: number
   history_samples?: number
