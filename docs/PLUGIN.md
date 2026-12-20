@@ -303,10 +303,17 @@ available. The adapter reads `GET /api/snapshot` and posts to `/api/priority`,
 to provider support. Use plain HTTP only on a trusted network. An IP allowlist
 cannot identify a person. Keep authorization for sensitive operations separate.
 
-`localToken` names an owner-only file holding a bearer token of 32 to 256 URL-safe
+`localToken` names an owner-only file holding a token of 32 to 256 URL-safe
 characters. The worker reads it again for every loopback request to the provider's
-own origin under `/api/`, sends it as `Authorization: Bearer`, refuses redirects and
-never forwards it to a paired address. A leading `~/` means the home directory of the
+own origin under `/api/`, refuses redirects and never forwards it to a paired address.
+It never sends the token itself: while the provider is down, another account could
+listen on its port. Each request first takes a single-use challenge from
+`GET /api/challenge` (`{"challenge": "<22 URL-safe characters>"}`) and sends
+`Authorization: Queue-Proof challenge=<c>, nonce=<n>, proof=<hex>`, where `proof` is
+HMAC-SHA256 with the token as key over the lines `machine-queue proof v1`, `client`,
+the challenge, the nonce, the method and the path. The provider spends the challenge
+and replies with `X-Queue-Proof`, the same HMAC over `machine-queue proof v1`, `server`,
+the challenge and the nonce. The worker drops any reply without it. A leading `~/` means the home directory of the
 user running `configure.mjs`. The token never enters the manifest. `localToken` and
 `mcpBridge` exclude the scoped `credential` of the standalone source.
 

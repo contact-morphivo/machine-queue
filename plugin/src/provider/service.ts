@@ -1,9 +1,11 @@
 import { spawn, type ChildProcess } from 'node:child_process'
+import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto'
 import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { limits, loopback, poll } from '../constants.ts'
 import { t } from '../messages.ts'
+import { boundedJson } from './http.ts'
 
 export const python = process.platform === 'win32' ? 'python' : 'python3'
 
@@ -51,7 +53,28 @@ export function settings(config: Config, overrides: Overrides = {}, env = proces
 }
 
 // A project service that demands its owner-only token from every local client, as Orca does.
+// The token itself never leaves its file. While the service is down another account may listen on
+// its port, so each request answers a single-use challenge with an HMAC, and a reply counts only
+// when it proves the token back. A listener without the token learns nothing it can reuse.
 const tokenFormat = /^[A-Za-z0-9_-]{32,256}$/
+const nonceFormat = /^[A-Za-z0-9_-]{22}$/
+const proofLabel = 'machine-queue proof v1'
+
+export function proof(token: string, ...parts: string[]) {
+  return createHmac('sha256', token).update([proofLabel, ...parts].join('\n')).digest('hex')
+}
+
+function same(actual: string, expected: string) {
+  return actual.length === expected.length && timingSafeEqual(Buffer.from(actual), Buffer.from(expected))
+}
+
+async function challenge(base: string, send: typeof fetch, signal?: AbortSignal | null) {
+  const offer = await send(new URL('/api/challenge', base), { redirect: 'error', ...(signal && { signal }) })
+  const value = offer.ok ? (await boundedJson(offer, limits.challengeBytes) as { challenge?: unknown })?.challenge
+    : await offer.body?.cancel()
+  if (typeof value !== 'string' || !nonceFormat.test(value)) throw new Error(t('unprovenService'))
+  return value
+}
 
 function localTokenRequest(file: string, port: number, send: typeof fetch): typeof fetch {
   const base = `http://${loopback}:${port}`
@@ -61,9 +84,19 @@ function localTokenRequest(file: string, port: number, send: typeof fetch): type
     // Read on each call: a rotated token takes effect without reloading the plugin.
     const token = readFileSync(file, 'utf8').trim()
     if (!tokenFormat.test(token)) throw new Error(t('unsupportedSource'))
+    const offered = await challenge(base, send, opts?.signal)
+    const nonce = randomBytes(limits.nonceBytes).toString('base64url')
+    const method = (opts?.method ?? 'GET').toUpperCase()
+    const path = target.pathname + target.search
     const headers = new Headers(opts?.headers)
-    headers.set('Authorization', 'Bearer ' + token)
-    return send(target, { ...opts, headers, redirect: 'error' })
+    headers.set('Authorization', `Queue-Proof challenge=${offered}, nonce=${nonce}, ` +
+      `proof=${proof(token, 'client', offered, nonce, method, path)}`)
+    const response = await send(target, { ...opts, headers, redirect: 'error' })
+    if (!same(response.headers.get('X-Queue-Proof') ?? '', proof(token, 'server', offered, nonce))) {
+      await response.body?.cancel().catch(() => undefined)
+      throw new Error(t('unprovenService'))
+    }
+    return response
   }
 }
 

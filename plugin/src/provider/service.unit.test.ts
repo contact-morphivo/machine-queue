@@ -76,7 +76,7 @@ test('service supervision owns just one child, reloads it on source or port chan
   assert.equal(closed, 3)
 })
 
-import { panelRequest } from './service.ts'
+import { panelRequest, proof } from './service.ts'
 import { loopback } from '../constants.ts'
 test('private panel credentials are bound to one exact local endpoint, ignoring old manual port overrides', async t => {
   const { config, dir } = project(t)
@@ -113,34 +113,59 @@ test('private panel credentials are bound to one exact local endpoint, ignoring 
   assert.equal(panelRequest(config,port,fetch),fetch)
 })
 
-test('a project service token goes only to its own loopback API and is re-read for rotation', async t => {
+test('a project service token is proved, never sent, and only a reply proving it back counts', async t => {
   const { config, dir } = project(t)
   const localToken = join(dir, 'local-token')
   const token = 'a'.repeat(43)
   writeFileSync(localToken, token + '\n')
   const secured = { ...config, localToken }
   const path = `http://${loopback}:${port}/api/snapshot`
-  const seen: string[] = []
-  const get = panelRequest(secured, port, async (url, opts) => {
+  const heard: string[] = []
+  let current = token
+  let counter = 0
+  // The provider: one single-use challenge per request, a proof check and a proof back.
+  const issued = new Set<string>()
+  const service: typeof fetch = async (url, opts) => {
     const headers = new Headers(opts?.headers)
-    seen.push(String(url) + ' ' + headers.get('Authorization'))
+    heard.push(String(url) + ' ' + JSON.stringify([...headers]))
     assert.equal(opts?.redirect, 'error')
-    return Response.json({ ok: true })
-  })
-  await get(path)
-  await get(`http://${loopback}:${port}/api/peer/mode`, { method: 'POST' })
+    const target = new URL(String(url))
+    if (target.pathname === '/api/challenge') {
+      const challenge = String(++counter).padStart(22, 'c')
+      issued.add(challenge)
+      return Response.json({ challenge })
+    }
+    const [, challenge, nonce, given] = /^Queue-Proof challenge=(\S{22}), nonce=(\S{22}), proof=([0-9a-f]{64})$/
+      .exec(headers.get('Authorization') ?? '') ?? []
+    assert.ok(issued.delete(challenge), 'a challenge is used once')
+    assert.equal(given, proof(current, 'client', challenge, nonce, (opts?.method ?? 'GET').toUpperCase(), target.pathname))
+    return Response.json({ ok: true }, { headers: { 'X-Queue-Proof': proof(current, 'server', challenge, nonce) } })
+  }
+  const get = panelRequest(secured, port, service)
+  assert.equal((await get(path)).status, 200)
+  assert.equal((await get(`http://${loopback}:${port}/api/peer/mode`, { method: 'post' })).status, 200)
   await assert.rejects(get('http://elsewhere.test:8080/api/snapshot'))
   await assert.rejects(get(`http://${loopback}:${port + 1}/api/snapshot`))
   await assert.rejects(get(`http://${loopback}:${port}/mcp`))
-  writeFileSync(localToken, 'b'.repeat(43))
-  await get(path)
-  assert.deepEqual(seen, [path + ' Bearer ' + token, `http://${loopback}:${port}/api/peer/mode Bearer ` + token,
-    path + ' Bearer ' + 'b'.repeat(43)])
+  current = 'b'.repeat(43)
+  writeFileSync(localToken, current)
+  assert.equal((await get(path)).status, 200)
   for (const bad of ['', 'short', 'x'.repeat(40) + ' y']) {
     writeFileSync(localToken, bad)
     await assert.rejects(get(path))
   }
-  assert.equal(seen.length, 3)
+  assert.equal(heard.length, 6)
+  // A listener that took the port while the service was down: it never hears the token and is not believed.
+  writeFileSync(localToken, current)
+  const impostor = (body: unknown, extra: Record<string, string> = {}) => panelRequest(secured, port, async (url, opts) => {
+    heard.push(String(url) + ' ' + JSON.stringify([...new Headers(opts?.headers)]))
+    return new URL(String(url)).pathname === '/api/challenge' ? Response.json(body) : Response.json({}, { headers: extra })
+  })
+  await assert.rejects(impostor({ challenge: 'i'.repeat(22) })(path), /did not prove|nie udowodniła/)
+  await assert.rejects(impostor({ challenge: 'i'.repeat(22) }, { 'X-Queue-Proof': '0'.repeat(64) })(path), /did not prove|nie udowodniła/)
+  await assert.rejects(impostor({ challenge: '../x' })(path), /did not prove|nie udowodniła/)
+  await assert.rejects(impostor({ challenge: 'i'.repeat(9000) })(path))
+  assert.ok(heard.every(line => !line.includes(token) && !line.includes(current) && !/Bearer/.test(line)))
   // No port setting or variable can point the token at another loopback listener.
   const fixed = settings(secured, { localPort: port + 7, peerPort: port + 8 }, { OMQ_FIXTURE_PORT: String(port + 9) })
   assert.equal(fixed.port, port)

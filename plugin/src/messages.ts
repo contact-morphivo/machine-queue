@@ -35,6 +35,8 @@ const messages = {
   peerRead: ['Orca did not return this machine’s queue. Waited {0} s.', 'Orca nie zwróciła stanu tej kolejki po {0} s.'],
   missingSource: ['Missing queue source. Run configure.mjs and load .local.', 'Brak źródła. Uruchom configure.mjs i załaduj folder .local.'],
   unsupportedSource: ['Unsupported queue source.', 'Nieobsługiwane źródło kolejki.'],
+  unprovenService: ['The service on the queue port did not prove the local token.',
+    'Usługa na porcie kolejki nie udowodniła lokalnego tokenu.'],
   invalidPort: ['Invalid queue port.', 'Nieprawidłowy port kolejki.'],
   local: ['This computer', 'Ten komputer'],
   fallback: ['Local', 'Lokalna'],

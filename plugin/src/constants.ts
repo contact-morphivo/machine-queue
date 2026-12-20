@@ -25,7 +25,9 @@ export const limits = {
   maxIntervalMinutes: 1_440,
   maxRamGb: 999_999,
   maxPriority: 999_999_999, maxPort: 65_535, worktrees: 10_000, cliBytes: payloadBytes, httpBytes: payloadBytes,
-  forecast: 64
+  forecast: 64,
+  /** A challenge reply is one short JSON object. Anything larger is not the provider. */
+  challengeBytes: 256, nonceBytes: 16
 }
 export const httpStatus = { changed: 204, invalid: 400, forbidden: 403, conflict: 409 }
 export const loopback = '127.0.0.1'
