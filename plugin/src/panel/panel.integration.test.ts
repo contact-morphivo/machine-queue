@@ -17,11 +17,22 @@ import activate, { deactivate } from '../worker.ts'
 import { mockOrca } from '../worker.fixture.ts'
 import { loopback } from '../constants.ts'
 
-async function serve(ctx: TestContext) {
+/** Answers like a provider. With `peerPort` it also relays `/api/peer/` to that one peer, as the real service does over TLS. */
+async function serve(ctx: TestContext, peerPort?: number) {
   const state = sample()
   const writes: unknown[] = []
   let status = 200
   const server = createServer(async (req, res) => {
+    if (peerPort && req.url?.startsWith('/api/peer/')) {
+      let sent = ''
+      for await (const chunk of req) sent += chunk
+      const reply = await fetch(`http://${loopback}:${peerPort}/api/${req.url.slice('/api/peer/'.length)}`, {
+        method: req.method, body: req.method === 'POST' ? sent : undefined,
+        headers: { 'Content-Type': req.headers['content-type'] ?? 'application/json' }
+      })
+      res.writeHead(reply.status, { 'Content-Type': 'application/json' }).end(await reply.text())
+      return
+    }
     if (req.url === '/api/snapshot' && req.method === 'GET') {
       res.writeHead(status, { 'Content-Type': 'application/json' }).end(JSON.stringify(state))
       return
@@ -56,8 +67,8 @@ async function serve(ctx: TestContext) {
 }
 
 async function twoServers(ctx: TestContext, run = fakeCli()) {
-  const local = await serve(ctx)
   const peer = await serve(ctx)
+  const local = await serve(ctx, peer.port)
   const { config } = project(ctx)
   const orca = mockOrca()
   orca.ports.localPort = local.port
@@ -343,6 +354,8 @@ test('a paired job can open only its native desktop ID and never clicks a row in
       const url = new URL(String(target))
       url.hostname = loopback
       url.port = String(server.port)
+      // Both machines are this one server, so the local relay to the peer answers from it too.
+      url.pathname = url.pathname.replace('/api/peer/', '/api/')
       return fetch(url, options)
     }
   })

@@ -112,3 +112,33 @@ test('private panel credentials are bound to one exact local endpoint, ignoring 
   assert.throws(() => panelRequest(secured,port,fetch))
   assert.equal(panelRequest(config,port,fetch),fetch)
 })
+
+test('a project service token goes only to its own loopback API and is re-read for rotation', async t => {
+  const { config, dir } = project(t)
+  const localToken = join(dir, 'local-token')
+  const token = 'a'.repeat(43)
+  writeFileSync(localToken, token + '\n')
+  const secured = { ...config, localToken }
+  const path = `http://${loopback}:${port}/api/snapshot`
+  const seen: string[] = []
+  const get = panelRequest(secured, port, async (url, opts) => {
+    const headers = new Headers(opts?.headers)
+    seen.push(String(url) + ' ' + headers.get('Authorization'))
+    assert.equal(opts?.redirect, 'error')
+    return Response.json({ ok: true })
+  })
+  await get(path)
+  await get(`http://${loopback}:${port}/api/peer/mode`, { method: 'POST' })
+  await assert.rejects(get('http://elsewhere.test:8080/api/snapshot'))
+  await assert.rejects(get(`http://${loopback}:${port + 1}/api/snapshot`))
+  await assert.rejects(get(`http://${loopback}:${port}/mcp`))
+  writeFileSync(localToken, 'b'.repeat(43))
+  await get(path)
+  assert.deepEqual(seen, [path + ' Bearer ' + token, `http://${loopback}:${port}/api/peer/mode Bearer ` + token,
+    path + ' Bearer ' + 'b'.repeat(43)])
+  for (const bad of ['', 'short', 'x'.repeat(40) + ' y']) {
+    writeFileSync(localToken, bad)
+    await assert.rejects(get(path))
+  }
+  assert.equal(seen.length, 3)
+})

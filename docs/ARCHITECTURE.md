@@ -207,12 +207,13 @@ flowchart TD
   Source --> Local[Local queue service with HTTP and optional MCP]
   Source -->|approved development plugin| Peer[Paired worker]
   Peer --> PeerLocal[Peer loopback HTTP]
-  Source -->|existing LAN service| HTTP[Peer HTTP]
+  Local -->|relay over mutual TLS| HTTP[Peer service]
   Local --> Supervisor[Optional local service]
 ```
 
-- `configure.mjs` binds a trusted project descriptor to a development copy. The product
-  has no installation dependency on a project's repository layout.
+- `configure.mjs` binds a trusted project descriptor to a development copy in a private folder
+  outside every checkout, so agents editing the repository never change the code Orca runs.
+  The product has no installation dependency on a project's repository layout.
 - `notifications.ts` observes fresh **Needs you** items across all connected machines.
   The desktop reserves each machine and ticket pair (or standalone review ID) before
   sending its title and optional `run_label` through the host. An interrupted delivery
@@ -242,7 +243,10 @@ flowchart TD
   `control.ts` checks the ticket, host mode or previous headroom at the destination before a
   single POST. All paths and writable fields come from the adapter. The source supplies all
   scheduling decisions. `service.ts` owns only the optional process it launched.
-  The direct HTTP budget allows a full host inspection. The paired bridge adds
+  Without the bridge the plugin never contacts a peer address. It reads and edits through
+  its loopback service's `/api/peer/` relay, which proves a shared key to the configured peer
+  over mutual TLS. Spoofed names or addresses then fail the handshake instead of feeding data.
+  The relay budget allows a full host inspection. The paired bridge adds
   CLI transit time and may retry a failed read once inside a single total
   deadline. Never retry a write. A disconnected host retains its last snapshot.
 - A provider with `status.mode` owns its forecasts, including intentionally unknown times.

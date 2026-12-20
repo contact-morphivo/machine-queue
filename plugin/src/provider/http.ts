@@ -56,13 +56,16 @@ export class HttpQueue {
   private port: number
   private service?: Pick<LocalService, 'update' | 'start'>
   private request: typeof fetch
+  private api: string
 
+  // `api` is '/api/' for a queue's own service or '/api/peer/' for the loopback relay to its peer.
   constructor(host: string, port: number, service?: Pick<LocalService, 'update' | 'start'>,
-              request: typeof fetch = fetch) {
+              request: typeof fetch = fetch, api = '/api/') {
     this.url = `http://${host}:${port}`
     this.port = port
     this.service = service
     this.request = request
+    this.api = api
   }
 
   private async get(path: string, signal: AbortSignal) {
@@ -91,7 +94,7 @@ export class HttpQueue {
   }
 
   async read(signal: AbortSignal): Promise<Snapshot> {
-    return snapshot(await this.get('/api/snapshot', signal))
+    return snapshot(await this.get(this.api + 'snapshot', signal))
   }
 
   inventory(active: string[], ended: string[], signal: AbortSignal) {
@@ -115,7 +118,7 @@ export class HttpQueue {
   }
 
   private async post(action: string, payload: object, signal: AbortSignal): Promise<Result> {
-    const response = await this.request(this.url + '/api/' + action, {
+    const response = await this.request(this.url + this.api + action, {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(payload), redirect: 'error',
       signal: AbortSignal.any([signal, AbortSignal.timeout(timeout.post)])

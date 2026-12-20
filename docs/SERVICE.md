@@ -314,14 +314,14 @@ before treating resources as free. See the [response procedure](AGENT-WORKFLOW.m
 
 ## Connect Orca and agents
 
-Start the daemon first. Use a separate checkout if an existing development
-plugin watches `.local`. From the repository root, prepare a copy without workspace
-access and inspect the requested permissions before loading it.
+Start the daemon first. From the repository root, prepare a copy without workspace
+access in a private folder and inspect the requested permissions before loading it.
 
 ```sh
-node configure.mjs "$HOME/.omq/orca.json" --no-navigation
-orca plugin validate .local --json
-orca plugin dev load .local --json
+plugin="$HOME/.omq/plugin"
+node configure.mjs "$HOME/.omq/orca.json" --no-navigation --output "$plugin"
+orca plugin validate "$plugin" --json
+orca plugin dev load "$plugin" --json
 orca plugin open local.machine-queue --panel queue --json
 ```
 

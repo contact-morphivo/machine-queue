@@ -68,7 +68,9 @@ test('Orca endpoints take precedence, metadata expires independently and changes
   assert.equal(local.name, here)
   assert.equal(peer.worktrees[14], worker.path)
   assert.equal(local.id, 'local')
-  assert.ok(urls.includes(`http://peer.test:${port}/api/snapshot`))
+  // A paired runtime without the bridge is read through the local relay, never directly.
+  assert.ok(urls.includes(`http://127.0.0.1:${port}/api/peer/snapshot`))
+  assert.ok(!urls.some(url => url.includes('peer.test')))
   const scanned = calls.length
   await queues.read(false)
   assert.equal(calls.length, scanned)
@@ -80,16 +82,16 @@ test('Orca endpoints take precedence, metadata expires independently and changes
   assert.equal((await queues.priority({ ...change, machine: peer.id }, signal)).ok, false)
   await queues.read(true)
   assert.ok(urls.includes('http://127.0.0.1:1011/api/snapshot'))
-  assert.ok(urls.includes('http://peer.test:1012/api/snapshot'))
+  assert.ok(urls.includes('http://127.0.0.1:1011/api/peer/snapshot'))
   assert.equal(calls.length, scanned * 3 - 2)
 })
 
-test('fallback reads the service dashboard and writes only to a configured, revalidated host', async t => {
+test('fallback reads the service dashboard and writes only through the local relay to the configured peer', async t => {
   const { config } = project(t)
   const urls: string[] = []
   const queues = new MachineQueues(config, assert.fail, {
     cpu: async state => state,
-    run: fakeCli({ paired: false }), resolveHost: async () => undefined,
+    run: fakeCli({ paired: false }),
     request: async (url, options) => {
       urls.push(String(url))
       if (String(url).endsWith('/api/machines')) return Response.json([
@@ -106,14 +108,18 @@ test('fallback reads the service dashboard and writes only to a configured, reva
   assert.equal(urls.length, 1)
   assert.equal((await queues.priority({ ...change, machine: 'foreign' }, signal)).ok, false)
   assert.deepEqual(await queues.priority({ ...change, machine: rows[0].id }, signal), { ok: true })
-  assert.deepEqual(urls.slice(1), [`http://192.0.2.1:${port}/api/snapshot`, `http://192.0.2.1:${port}/api/priority`])
+  assert.deepEqual(urls.slice(1), [`http://127.0.0.1:${port}/api/peer/snapshot`, `http://127.0.0.1:${port}/api/peer/priority`])
 })
 
 test('a failed peer never hides the local queue or receives writes', async t => {
   const { config } = project(t)
+  const posts: string[] = []
   const queues = new MachineQueues(config, assert.fail, {
     cpu: async state => state,
-    run: fakeCli({ fail: 'host name' }), request: async () => Response.json(sample())
+    run: fakeCli({ fail: 'host name' }), request: async (url, opts) => {
+      if (opts?.method === 'POST') posts.push(String(url))
+      return String(url).includes('/api/peer/') ? new Response(null, { status: 503 }) : Response.json(sample())
+    }
   })
   t.after(() => queues.close())
   const [peer, local] = await queues.read(false)
@@ -121,13 +127,23 @@ test('a failed peer never hides the local queue or receives writes', async t => 
   assert.ok(peer.error)
   assert.deepEqual(local.snapshot, sample())
   assert.equal((await queues.priority({ ...change, machine: peer.id }, signal)).ok, false)
+  assert.deepEqual(posts, [])
+})
+
+test('an unresolved host name still reaches the single configured peer through the relay', async t => {
+  const { config } = project(t)
+  const queues = new MachineQueues(config, assert.fail, { cpu: async s => s,
+    run: fakeCli({ fail: 'host name' }), request: async () => Response.json(sample()) })
+  t.after(() => queues.close())
+  const [peer] = await queues.read(false)
+  assert.ok(peer.snapshot, peer.error)
 })
 
 test('local data survives missing worker metadata and an offline fallback peer', async t => {
   const { config } = project(t)
   const queues = new MachineQueues(config, assert.fail, {
     cpu: async state => state,
-    run: fakeCli({ paired: false, fail: 'worktree list' }), resolveHost: async () => '192.0.2.21',
+    run: fakeCli({ paired: false, fail: 'worktree list' }),
     request: async () => Response.json([{ name: here, reachable: true, snapshot: sample() },
       { name: there, reachable: false, snapshot: null }])
   })
@@ -223,4 +239,19 @@ test('dispatch reporting is local, opt-in and does not interfere with reads on a
   unavailable = true
   assert.ok((await queues.read(true))[0].snapshot)
   assert.equal(calls,2)
+})
+
+test('a paired runtime named differently from the project still reaches only the one configured peer', async t => {
+  const { config } = project(t)
+  const urls: string[] = []
+  const named = (async (args: string[]) => args.slice(0, 2).join(' ') === 'host name'
+    ? { platform: 'other', machineName: 'MacBook' } : fakeCli()(args)) as Cli
+  const queues = new MachineQueues(config, assert.fail, { cpu: async s => s, run: named,
+    request: async url => { urls.push(String(url)); return Response.json(sample()) } })
+  t.after(() => queues.close())
+  const [peer] = await queues.read(false)
+  assert.equal(peer.name, 'MacBook')
+  assert.ok(peer.snapshot, peer.error)
+  assert.ok(urls.includes(`http://127.0.0.1:${port}/api/peer/snapshot`))
+  assert.ok(!urls.some(url => url.includes('peer.test')))
 })

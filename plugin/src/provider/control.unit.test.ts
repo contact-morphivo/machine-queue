@@ -238,14 +238,16 @@ test('source routes edits through the read transport without falling back after 
   const source = new MachineQueues(config, assert.fail, { run: fakeCli(), cpu: async s => s,
     request: async (url, opts) => {
       if (!opts?.body) return Response.json(observed())
-      requests.push(new URL(String(url)).hostname)
+      const target = new URL(String(url))
+      requests.push(target.hostname + target.pathname)
       return new Response(null, { status: 409 })
     } })
   t.after(() => source.close())
   const [peer] = await source.read(true)
   assert.equal((await source.control({ machine: 'unknown', change: setTime }, signal)).ok, false)
   assert.equal((await source.control({ machine: peer.id, change: switchMode }, signal)).ok, false)
-  assert.deepEqual(requests, ['peer.test'])
+  // The peer is edited only through the local relay.
+  assert.deepEqual(requests, ['127.0.0.1/api/peer/mode'])
 })
 
 test('preserves host order, declared type, history and reviews but ignores an invalid projection', () => {

@@ -9,11 +9,21 @@ Python 3 on the worker's `PATH`. [Start the standalone service](SERVICE.md#insta
 an existing trusted provider descriptor. Run from the repository root.
 
 ```sh
-node configure.mjs "$HOME/.omq/orca.json"
-orca plugin validate .local --json
-orca plugin dev load .local --json
+node configure.mjs "$HOME/.omq/orca.json"   # prints the load command for the private folder
+plugin="$HOME/Library/Application Support/orca-machine-queue/plugin"   # Windows: $LOCALAPPDATA/orca-machine-queue/plugin
+orca plugin validate "$plugin" --json
+orca plugin dev load "$plugin" --json
 orca plugin open local.machine-queue --panel queue --json
 ```
+
+`configure.mjs` writes the plugin to a private folder outside the checkout: macOS
+`~/Library/Application Support/orca-machine-queue/plugin`, Windows `%LOCALAPPDATA%\orca-machine-queue\plugin`,
+Linux `$XDG_DATA_HOME` or `~/.local/share`. `--output <folder>` picks another one. Orca runs later edits in a
+development folder without asking again, so the loaded copy must not sit where agents edit code. Only an explicit
+`configure.mjs` changes it, and every run replaces its source files completely. The plugin stays a development
+plugin because Orca serves `plugin dev request`, which paired machines use to reach each other, only to development
+plugins. An earlier setup loaded `.local` inside the checkout: unload it with `orca plugin dev unload <checkout>/.local`
+before loading the private folder.
 
 Review the requested access in Orca. A trusted Node worker runs with your account's
 permissions. The plugin reads its own settings, discovers paired runtimes and workers
@@ -57,16 +67,15 @@ plugin and manifest. Loading the plugin here does not install it remotely.
 
 To send machine and job CPU samples from a paired host, run the setup there using
 its own provider descriptor. Use `node configure.mjs /path/to/orca.json --no-navigation`,
-then validate and load `.local` on that host. This mode requests only `settings:own`
+then validate and load the private folder it prints on that host. This mode requests only `settings:own`
 from the Orca API. The trusted worker still runs with the host account's OS access.
 Check the approval on each machine. The desktop discovers the worker on refresh
 and reads `queue.local` through the paired runtime. The first CPU sample establishes
 a baseline. A percentage requires a second sample.
 
-The generated `.local` directory is private to this checkout. Load that directory,
-not the unconfigured source tree. No npm dependencies are required to run the plugin.
-Keep the checkout and trusted provider paths available. After a fast-forward update
-repeat the configuration and load steps. A second argument to `configure.mjs` can
+Load the generated private folder, never the unconfigured source tree. No npm
+dependencies are required to run the plugin. Keep the trusted provider paths available.
+After a fast-forward update repeat the configuration and load steps. A second argument to `configure.mjs` can
 point to a permanent provider directory when the descriptor came from a temporary
 worktree. The original source files are left untouched.
 
@@ -271,7 +280,9 @@ MCP settings.
   "portVariable": "PROJECT_QUEUE_PORT",
   "hostVariables": { "Windows": "PROJECT_WINDOWS_HOST" },
   "service": "./server.py",
-  "admission": "./admission.py"
+  "admission": "./admission.py",
+  "localToken": "~/.project-queue/local-token",
+  "mcpBridge": "./mcp_bridge.py"
 }
 ```
 
@@ -292,9 +303,20 @@ available. The adapter reads `GET /api/snapshot` and posts to `/api/priority`,
 to provider support. Use plain HTTP only on a trusted network. An IP allowlist
 cannot identify a person. Keep authorization for sensitive operations separate.
 
+`localToken` names an owner-only file holding a bearer token of 32 to 256 URL-safe
+characters. The worker reads it again for every loopback request to the provider's
+own origin under `/api/`, sends it as `Authorization: Bearer`, refuses redirects and
+never forwards it to a paired address. A leading `~/` means the home directory of the
+user running `configure.mjs`. The token never enters the manifest. `localToken` and
+`mcpBridge` exclude the scoped `credential` of the standalone source.
+
 Set `mcp` only for a provider that serves the [Streamable HTTP transport](https://modelcontextprotocol.io/specification/2025-11-25/basic/transports)
 at `/mcp`. The generated manifest contributes the single loopback URL under
 **Orca → Settings → MCP servers → From plugins**. It starts no per-agent process.
+Orca adds no headers to such a URL, so a provider that requires a local token sets
+`mcpBridge` to a stdio script instead. The manifest then runs
+`python -IB <bridge>` for each agent, and the bridge adds the token to every message.
+Agents started before the change keep the old URL until they restart.
 Use `--no-mcp` to omit it, independently of `--no-navigation`. Review grants when
 loading a new manifest. The URL is fixed at configuration time. Change the
 provider port in its configuration or environment and rebuild the development

@@ -11,6 +11,8 @@ export type Config = {
   source: 'machine-queue-http'
   hosts: string
   credential?: string
+  localToken?: string
+  mcpBridge?: string
   monitorDispatches?: boolean
   service?: string
   admission?: string
@@ -47,8 +49,25 @@ export function settings(config: Config, overrides: Overrides = {}, env = proces
   return { port, peerPort, machines: value.machines }
 }
 
+// A project service that demands its owner-only token from every local client, as Orca does.
+const tokenFormat = /^[A-Za-z0-9_-]{32,256}$/
+
+function localTokenRequest(file: string, port: number, send: typeof fetch): typeof fetch {
+  const base = `http://${loopback}:${port}`
+  return async (url, opts) => {
+    const target = new URL(String(url))
+    if (target.origin !== base || !target.pathname.startsWith('/api/')) throw new Error(t('unsupportedSource'))
+    // Read on each call: a rotated token takes effect without reloading the plugin.
+    const token = readFileSync(file, 'utf8').trim()
+    if (!tokenFormat.test(token)) throw new Error(t('unsupportedSource'))
+    const headers = new Headers(opts?.headers)
+    headers.set('Authorization', 'Bearer ' + token)
+    return send(target, { ...opts, headers, redirect: 'error' })
+  }
+}
+
 export function panelRequest(config: Config, port: number, send: typeof fetch): typeof fetch {
-  if (!config.credential) return send
+  if (!config.credential) return config.localToken ? localTokenRequest(config.localToken, port, send) : send
   const runtime = JSON.parse(readFileSync(config.hosts, 'utf8'))
   const claim = JSON.parse(readFileSync(config.credential, 'utf8'))
   if (runtime.port !== port || !runtime.machine || claim.machine !== runtime.machine ||

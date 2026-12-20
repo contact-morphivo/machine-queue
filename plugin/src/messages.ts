@@ -375,7 +375,6 @@ const messages = {
   invalidResponse: ['Invalid queue response.', 'Nieprawidłowa odpowiedź serwisu.'],
   noList: ['Missing machine list.', 'Brak listy maszyn.'],
   noHost: ['Orca has no queue endpoint for this host.', 'Orca nie udostępnia adresu kolejki na tym hoście.'],
-  noAddress: ['Could not resolve the queue address.', 'Nie udało się ustalić adresu kolejki.'],
   noPeer: ['Machine is not responding.', 'Maszyna nie odpowiada.'],
   noPort: ['Invalid queue port.', 'Nieprawidłowy port kolejki.'],
   noTicket: ['Ticket unavailable or process changed.', 'Bilet jest niedostępny lub zmienił się proces.'],

@@ -316,7 +316,7 @@ remote queue displayed here, the coordinator can get the exact machine ID and ti
 from `queue.read` and include `"machine":"<paired-environment-id>"` alongside the ticket.
 Use that ID even when two hosts have the same ticket number. If the plugin is also
 approved on a paired host, reports made on its own runtime reach the viewer through
-the peer bridge. A label annotation also travels through plain HTTP. Otherwise a
+the peer bridge. A label annotation also travels through the local service relay. Otherwise a
 coordinator with access to the viewing plugin must relay progress. Never expose a
 private plugin RPC or the unauthenticated provider to the public internet.
 

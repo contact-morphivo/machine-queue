@@ -1,5 +1,4 @@
-import { lookup } from 'node:dns/promises'
-import { ipv4, loopback, poll, second, timeout } from '../constants.ts'
+import { loopback, poll, second, timeout } from '../constants.ts'
 import { cpuMonitor } from './cpu.ts'
 import { order } from './order.ts'
 import { command } from './control.ts'
@@ -36,10 +35,9 @@ export class MachineQueues implements QueueSource {
   private run: Cli
   private request: typeof fetch
   private now: () => number
-  private resolveHost: (host: string) => Promise<string | undefined>
 
   constructor(config: Config, log: (message: string) => void, options: {
-    run?: Cli; request?: typeof fetch; now?: () => number; resolveHost?: (host: string) => Promise<string | undefined>
+    run?: Cli; request?: typeof fetch; now?: () => number
     cpu?: ReturnType<typeof cpuMonitor>
   } = {}) {
     this.config = config
@@ -47,7 +45,6 @@ export class MachineQueues implements QueueSource {
     this.request = options.request ?? fetch
     this.now = options.now ?? Date.now
     this.cpu = options.cpu ?? cpuMonitor()
-    this.resolveHost = options.resolveHost ?? (host => lookup(host, { family: ipv4 }).then(row => row.address).catch(() => undefined))
     this.service = new LocalService(config, log, undefined, this.now)
   }
 
@@ -56,9 +53,9 @@ export class MachineQueues implements QueueSource {
     this.routes.clear()
   }
 
-  localQueue(port = settings(this.config, this.overrides).port) {
+  localQueue(port = settings(this.config, this.overrides).port, api?: string) {
     return new HttpQueue(loopback, port, this.config.credential ? undefined : this.service,
-      panelRequest(this.config, port, this.request))
+      panelRequest(this.config, port, this.request), api)
   }
 
   async localState(signal: AbortSignal) {
@@ -149,23 +146,32 @@ export class MachineQueues implements QueueSource {
     }
   }
 
-  private async endpoint(target: Target, { port, peerPort, machines }: Settings): Promise<Endpoint> {
-    const { id, address } = target
+  private async endpoint(target: Target, { port, machines }: Settings): Promise<Endpoint> {
+    const { id } = target
     if (id === local.id) return this.localQueue(port)
     if (target.bridge) return {
       read: async signal => snapshot(await this.pairedSnapshot(id, signal)),
       control: (change, signal) => remote<Result>(this.run, id, 'queue.localControl', change, signal),
       priority: (change, signal) => remote<Result>(this.run, id, 'queue.localPriority', change, signal)
     }
-    if (this.config.credential || !address) throw new ReadError(t('noHost'))
-    if (id.startsWith('fallback/')) {
-      const config = machines[target.name]
-      const host = (await this.resolveHost(address)) ??
-        (address === config.host ? config.fallback : undefined)
-      if (!host) throw new ReadError(t('noAddress'))
-      return new HttpQueue(host, peerPort, undefined, this.request)
-    }
-    return new HttpQueue(address, peerPort, undefined, this.request)
+    // The relay needs no address from Orca, so an unresolved host name does not hide the peer.
+    if (this.config.credential) throw new ReadError(t('noHost'))
+    // The peer service admits only mutual TLS with a key this worker never holds.
+    // Names and addresses are spoofable, so never talk to the peer directly: the local service
+    // relays reads and edits to its one configured peer and proves the key for us.
+    if (!this.relayed(target, machines)) throw new ReadError(t('noHost'))
+    return this.localQueue(port, '/api/peer/')
+  }
+
+  // The relay reaches only the service's one configured peer. Orca may name that runtime
+  // differently from the project (a host name instead of "Mac"), so accept another name only
+  // when both sides leave no doubt: one configured peer and one paired runtime without the bridge.
+  private relayed(target: Target, machines: Settings['machines']) {
+    if (target.name === local.name) return false
+    if (target.name in machines) return true
+    const peers = Object.keys(machines).filter(name => name !== local.name)
+    const direct = this.targets.filter(row => row.id !== local.id && !row.bridge)
+    return peers.length === 1 && direct.length === 1 && direct[0].id === target.id
   }
 
   async read(refresh: boolean) {
@@ -174,7 +180,8 @@ export class MachineQueues implements QueueSource {
     const routes = await this.routesFor(options)
     const next = new Map<string, { endpoint: Endpoint; machine: Machine }>()
     const machines = await Promise.all(routes.map(async ({ target, info, dashboard }) => {
-      const via = target.bridge ? 'Orca' : target.id.startsWith('fallback/') ? 'HTTP' : 'Orca · HTTP'
+      // Without the Orca bridge the local service relays over mutual TLS.
+      const via = target.bridge ? 'Orca' : target.id.startsWith('fallback/') ? 'TLS' : 'Orca · TLS'
       const machine: Machine = {
         ...(target.id !== 'local' && !target.id.startsWith('fallback/') && { peerName: target.label }),
         id: target.id, name: target.name, detail: `${target.label} · ${via}` +
