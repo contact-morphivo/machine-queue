@@ -9,7 +9,7 @@ import { estimateEditor } from './estimate.ts'
 import { manualActions } from './manual.ts'
 import { machineView } from './view.ts'
 import { modeControl } from './modes.ts'
-import { headroomControl } from './headroom.ts'
+import { blocksControl, headroomControl } from './headroom.ts'
 import { sections } from './sections.ts'
 import { splitProblems, visibleProblems, type Update } from '../protocol.ts'
 import { hostCpu } from './cpu.ts'
@@ -89,6 +89,7 @@ export function panel(doc: Document, read: (force: boolean) => Promise<Machine[]
   const endManual = manualActions(doc, control, () => done(''))
   const modes = modeControl(doc, control, done)
   const headroom = headroomControl(doc, control, done)
+  const blocks = blocksControl(doc, control, done)
   const navigate = focus && (async (request: Focus) => {
     const id = ++attempt
     const selected = current
@@ -142,6 +143,7 @@ export function panel(doc: Document, read: (force: boolean) => Promise<Machine[]
     endManual(machine)
     modes(machine, rows)
     headroom(machine)
+    blocks(machine)
     pages(machine, rows)
   }
 

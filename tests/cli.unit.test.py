@@ -42,6 +42,17 @@ class CommandLine(TestCase):
             self.assertTrue(body[name])
             self.assertNotIn(other, body)
 
+    def test_light_and_exclusive_reason_options_reach_the_body_and_a_refusal_is_explained(self):
+        body = submit_body(self.args("run", "--light", "--exclusive-reason", "Needs the idle GPU.", "--", "probe"), {})
+        self.assertEqual((body["light"], body["exclusive_reason"]), (True, "Needs the idle GPU."))
+        self.assertNotIn("exclusive", body)
+        self.assertNotIn("light", submit_body(self.args("run", "--", "probe"), {}))
+        send = Mock(return_value=dict(ticket=8, light_declined="Light work needs an estimate of at most 300 seconds"))
+        self.assertEqual(dispatch(self.args("run", "--detach", "--light", "--", "ls"), send, self.out, self.err, {}), 0)
+        self.assertEqual(self.out.getvalue(), "8\n")
+        self.assertIn("not light: Light work needs an estimate", self.err.getvalue())
+        self.assertIn("ordinary work", self.err.getvalue())
+
     def test_submit_frozen_argv_and_environment(self):
         opts = self.args("run", "--estimate", "34", "--env", "MY_VALUE", "--after", "1",
                          "--exclusive", "--gpu", "--mem", "5", "--review", "Look?", "--impact", "Gate",
@@ -83,9 +94,14 @@ class CommandLine(TestCase):
         timer.assert_called_once()
         read = Mock(side_effect=[dict(data=data, offset=5, finished=True), dict(data="", offset=5, finished=True)])
         self.assertEqual(follow(read, 1, self.out, "logs", timer), 0)
-        state = Mock(side_effect=[dict(state="running"), dict(outcome="succeeded", exit_code=0)])
+        self.assertNotIn("wait=", read.call_args.args[0])
+        state = Mock(side_effect=[dict(state="running", version=3), dict(state="running", version=3),
+                                  dict(state="running", version=4), dict(outcome="succeeded", exit_code=0)])
         self.assertEqual(follow(state, 1, self.out, "wait", timer), 0)
         self.assertEqual(json.loads(self.out.getvalue())["outcome"], "succeeded")
+        cursors = [c.args[0] for c in state.call_args_list]
+        self.assertEqual([c.partition("&")[0] for c in cursors], ["/v1/jobs/1?version=" + v for v in "0334"])
+        self.assertEqual(timer.call_count, 2)
         self.assertEqual(exit_status(dict(outcome="cancelled", exit_code=0)), EXIT_FAILURE)
         self.assertEqual(exit_status(dict(outcome="cancelled", exit_code=-9)), EXIT_FAILURE)
         self.assertEqual(exit_status(dict(outcome="unconfirmed", exit_code=None)), EXIT_FAILURE)
@@ -102,6 +118,8 @@ class CommandLine(TestCase):
         dispatch(self.args("uncertainty", "15", "10"), send, self.out, self.err, {})
         send.assert_called_with("/v1/uncertainty", dict(uncertainty_defaults=dict(percent=15, minimum_seconds=10),
                                                       revision=3))
+        dispatch(self.args("blocks", "--exclusive", "10", "--shared", "30"), send, self.out, self.err, {})
+        send.assert_called_with("/v1/blocks", dict(blocks=dict(exclusive_minutes=10, shared_minutes=30), revision=3))
 
     def test_submit_detach_and_control(self):
         send = Mock(return_value=dict(ticket=7, version=5, status=dict(revision=6), mode="priority", attempt=1,
@@ -124,6 +142,7 @@ class CommandLine(TestCase):
                            (("pause",), "/v1/paused"),
                            (("drain",), "/v1/draining"), (("resume",), "/v1/paused"), (("accept",), "/v1/draining"),
                            (("headroom","--cpu","25","--ram","2"), "/v1/headroom"),
+                           (("blocks","--exclusive","10","--shared","30"), "/v1/blocks"),
                            (("reminder","4"), "/v1/reminder"),
                            (("cancel","1","--reason","superseded"), "/v1/jobs/1/cancel"),
                            (("priority","1","2"), "/v1/jobs/1/priority"), (("cancel","1"), "/v1/jobs/1/cancel"),

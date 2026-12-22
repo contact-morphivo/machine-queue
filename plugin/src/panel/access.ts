@@ -1,11 +1,30 @@
 import { t } from '../messages.ts'
 import { levels, priorityInfo, type Level } from '../levels.ts'
-import type { Job, Snapshot } from '../protocol.ts'
+import type { AccessNotes, Job, Snapshot } from '../protocol.ts'
 import { humanStep } from '../assignments.ts'
 import { find, write } from './dom.ts'
 import { clockTime, title } from './labels.ts'
 
+// Some providers report ticket numbers as decimal strings. Other entries are not tickets.
+const ticket = (n: unknown) => (Number.isSafeInteger(n) && (n as number) > 0) || (typeof n === 'string' && /^[1-9]\d*$/.test(n))
+const ticketList = (items?: unknown[]) => (Array.isArray(items) ? items : []).filter(ticket).map(n => '#' + n).join(', ')
+const remote = (value?: string) => typeof value === 'string' && value.trim() ? value : ''
+
+/** One line about light work and explicit exclusivity, for the job card and the history. */
+export function accessNote(job: AccessNotes) {
+  const reason = remote(job.exclusive_reason)
+  const declined = remote(job.light_declined)
+  const beside = ticketList(job.overlapped)
+  const visitors = ticketList(job.light_overlap)
+  return [reason && t('exclusiveBecause', reason),
+    job.light === true && t(job.light_converted === true ? 'lightConverted' : 'lightRuns'),
+    declined && t('lightDeclined', declined),
+    beside && t('ranBeside', beside),
+    visitors && t('lightBeside', visitors)].filter(Boolean).join(' · ')
+}
+
 function accessMode(job: Job) {
+  if (job.light === true && job.light_converted !== true) return { icon: '#group', label: t('lightMode'), help: t('lightHelp') }
   if (job.manual && job.exclusive) {
     const label = t('manualPause') + ' · ' + t('exclusive')
     return { icon: '#lock', label, help: t('holdsAll') }

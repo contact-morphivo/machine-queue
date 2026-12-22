@@ -3,11 +3,18 @@ from base64 import b64decode
 from http.client import HTTPConnection
 from http import HTTPStatus
 import json
+import random
+import time
+from urllib.parse import urlencode
 
-from . import CONFLICT, EXIT_FAILURE, FORBIDDEN, LOOPBACK, TIMEOUT, Fault, canonical, check, digest, proofs
+from . import (CONFLICT, EXIT_FAILURE, FORBIDDEN, LOOPBACK, POLL_SECONDS, TIMEOUT, Fault, canonical, check, digest,
+               proofs)
 from .config import connect_info, read
+from .waits import HOLD_SECONDS
 
 SIGNAL_EXIT = 128
+# The longest pause between reads of a daemon that answers at once instead of holding.
+MAX_PAUSE = TIMEOUT / 2
 
 
 def exit_status(job):
@@ -41,16 +48,17 @@ def _challenge(port):
     return proofs.offered(reply)
 
 
-def request(info, path, body=None, parent=None):
+def request(info, path, body=None, parent=None, hold=0):
     """One exchange in which neither side reveals the credential or its verifier.
 
     `parent` is the stored digest of a parent's child scope. It keys a proof of the nested
-    submission's `parent` ticket and generation, bound to the same challenge and request."""
+    submission's `parent` ticket and generation, bound to the same challenge and request.
+    `hold` is how long the daemon may keep a read that asked to wait."""
     challenge = _challenge(info["port"])
     nonce = proofs.nonce()
     data = canonical(body).encode() if body is not None else None
     method = "POST" if data else "GET"
-    connection = HTTPConnection(LOOPBACK, info["port"], timeout=TIMEOUT)
+    connection = HTTPConnection(LOOPBACK, info["port"], timeout=TIMEOUT + hold)
     headers = {"Authorization": proofs.authorization(info["verifier"], info["id"], challenge, nonce, method, path),
                "X-OMQ-Machine": info["machine"], "X-OMQ-Instance": info["instance"],
                "Content-Type": "application/json", "Accept": "application/json, text/event-stream"}
@@ -73,8 +81,53 @@ def request(info, path, body=None, parent=None):
         connection.close()
 
 
-def call(home, client, path, body=None, parent=None):
-    return request(connect_info(home, client), path, body, parent)
+def call(home, client, path, body=None, parent=None, hold=0):
+    return request(connect_info(home, client), path, body, parent, hold)
+
+
+class Watch:
+    """Reads one job until it moves. The daemon holds each read; an older daemon is polled with backoff.
+
+    Each hold and each pause is drawn at random, so clients started together never wake in step."""
+
+    def __init__(self, send, pause=time.sleep, clock=time.monotonic, draw=None):
+        self.send = send
+        self.pause = pause
+        self.clock = clock
+        self.draw = draw or random.Random()
+        self.hold = HOLD_SECONDS
+        self.delay = POLL_SECONDS
+        self.elapsed = 0
+
+    def read(self, path, **cursor):
+        """`path` as is, plus the `cursor` to wait past when the daemon can hold the read."""
+        started = self.clock()
+        try:
+            return self._send(path, cursor)
+        finally:
+            self.elapsed = self.clock() - started
+
+    def _send(self, path, cursor):
+        if self.hold:
+            separator = "&" if "?" in path else "?"
+            hold = self.draw.randint(self.hold // 2, self.hold)
+            try:
+                return self.send(path + separator + urlencode(dict(cursor, wait=hold)), hold=hold)
+            except Fault as fault:
+                # A daemon without held reads refuses the unknown query fields.
+                if fault.status != HTTPStatus.BAD_REQUEST:
+                    raise
+                self.hold = 0
+        return self.send(path)
+
+    def moved(self):
+        self.delay = POLL_SECONDS
+
+    def idle(self):
+        """Pause after a reply that did not move, unless the daemon already held it longer than the pause."""
+        if self.elapsed < self.delay:
+            self.pause(self.draw.uniform(self.delay / 2, self.delay))
+            self.delay = min(2 * self.delay, MAX_PAUSE)
 
 
 def channel(home, launch, action, **data):

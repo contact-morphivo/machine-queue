@@ -5,7 +5,7 @@ from types import SimpleNamespace
 import json
 
 from omq import EXIT_FAILURE, Fault, LEASE_SECONDS
-from omq.runner import (command, child_env, files, supervise, follow, launch_runner, pulse,
+from omq.runner import (command, child_env, files, supervise, follow, launch_runner, log_size, pulse,
                         artifacts, log_page, receipt_file, gate)
 from omq.leases import receipt
 from support import host, request, job
@@ -57,6 +57,19 @@ class Runner(TestCase):
             activate.assert_called_once_with(22)
             self.assertEqual(command(BytesIO(body),True),9)
 
+    def test_light_work_lowers_its_own_priority_before_the_command_starts(self):
+        light = json.dumps(dict(self.task["payload"], light=True)).encode()
+        with patch("omq.runner.os.chdir"), patch("omq.runner.background") as lower, \
+                patch("omq.runner.run_windows", return_value=0):
+            self.assertEqual(command(BytesIO(light), True), 0)
+            lower.assert_called_once_with(True)
+            self.assertEqual(command(BytesIO(json.dumps(self.task["payload"]).encode()), True), 0)
+            lower.assert_called_once()
+        with patch("omq.runner.psutil.Process") as proc:
+            proc.return_value.create_time.return_value = 1
+            self.assertTrue(gate(self.child, self.home, dict(self.task, light=True), Mock(return_value="run")))
+            self.assertTrue(json.loads(self.child.stdin.getvalue())["light"])
+
     def test_writes_receipt_even_if_completion_not_acknowledged(self):
         self.child.wait.return_value = 7
         with patch("omq.runner.pump"), patch("omq.runner.spawn", return_value=self.child), patch("omq.runner.gate", return_value=True), \
@@ -107,6 +120,7 @@ class Runner(TestCase):
         self.assertEqual(log_page(self.home, job(1, attempt=2), 3, 4), b"BCCC")
         self.assertEqual(log_page(self.home, job(1, attempt=3), 9, 5), b"")
         self.assertEqual(log_page(self.home, job(1, attempt=1), 0, 3), b"BBB")
+        self.assertEqual((log_size(self.home, job(1, attempt=3)), log_size(self.home, job(1, attempt=0))), (8, 0))
 
     def test_denied_pty_has_no_ordinary_output_pipe(self):
         self.child.stdout = None

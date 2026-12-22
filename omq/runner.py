@@ -16,7 +16,7 @@ from .config import private_write
 from .containment import WINDOWS, contain
 from .device import Device, activate, pump, run_windows
 from .leases import receipt, scope
-from .processes import spawn, stop, supervised
+from .processes import background, spawn, stop, supervised
 
 INHERIT = {"PATH", "USER", "LOGNAME", "HOME", "LANG", "LC_ALL", "TMP", "TEMP", "TMPDIR", "SYSTEMROOT",
            "COMSPEC", "USERPROFILE", "APPDATA", "LOCALAPPDATA", "PATHEXT", "WINDIR", "PROGRAMFILES"}
@@ -55,6 +55,15 @@ def log_page(home, job, offset, limit=LOG_PAGE):
     return bytes(result)
 
 
+def log_size(home, job):
+    """Retained log bytes of all attempts, the cursor space of `log_page`, from file metadata only."""
+    total = 0
+    for attempt in range(1, job["attempt"] + 1):
+        with suppress(FileNotFoundError):
+            total += files(home, job["ticket"], attempt).stat().st_size
+    return total
+
+
 def child_env(task, source):
     env = {k: v for k, v in source.items() if k.upper() in INHERIT}
     env.update(task["payload"].get("env", {}))
@@ -71,6 +80,8 @@ def command(stream, windows=WINDOWS):
         try:
             os.chdir(spec["cwd"])
             descriptor = spec.get("console")
+            if spec.get("light"):
+                background(windows)
             if windows:
                 return run_windows(spec["argv"], spec.get("env", {}), descriptor)
             if descriptor is not None:
@@ -93,7 +104,8 @@ def gate(child, home, task, send=supervisor):
     except TRANSPORT_ERRORS:
         return False
     if allowed:
-        spec = dict(task["payload"], env=child_env(task, os.environ), console=task.get("console"))
+        spec = dict(task["payload"], env=child_env(task, os.environ), console=task.get("console"),
+                    light=task.get("light", False))
         child.stdin.write(canonical(spec).encode())
     return allowed
 

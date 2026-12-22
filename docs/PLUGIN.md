@@ -109,7 +109,9 @@ worktree. The original source files are left untouched.
   description, type, time, priority, reservations, measured CPU, current
   wait reason and worker where available. Zero reservations
   are omitted. A dash means unknown. Exclusive jobs require the machine to
-  themselves. A missing process has an unknown outcome. History preserves the
+  themselves. An explicit request shows its reason. Light work shows **Light**
+  beside its type and **No reservation** as its access, and both sides of an
+  overlap name each other's tickets. The history repeats these notes. A missing process has an unknown outcome. History preserves the
   description when available. Older jobs may show just their technical label.
 - **+5** beside a ticket means its assigned priority is 5. Higher numbers win.
   Zero appears as **Normal** by default, or **0** in a narrow sidebar. A dash
@@ -303,7 +305,7 @@ An approved development peer can answer loopback requests over Orca. Otherwise
 the worker uses the paired server's address with the queue's HTTP port. The project's
 host list and `GET /api/machines` are a fallback when no paired runtimes are
 available. The adapter reads `GET /api/snapshot` and posts to `/api/priority`,
-`/api/estimate`, `/api/mode`, `/api/reminder`, `/api/headroom` and `/api/end-manual` on the target machine according
+`/api/estimate`, `/api/mode`, `/api/reminder`, `/api/headroom`, `/api/blocks` and `/api/end-manual` on the target machine according
 to provider support. Use plain HTTP only on a trusted network. An IP allowlist
 cannot identify a person. Keep authorization for sensitive operations separate.
 

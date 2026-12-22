@@ -3,7 +3,7 @@ import { test } from 'node:test'
 import { job, sample } from '../queue.fixture.ts'
 import { setLanguage } from '../messages.ts'
 import { panelDOM } from './dom.fixture.ts'
-import { renderAccess, renderHuman, upcomingStart } from './access.ts'
+import { accessNote, renderAccess, renderHuman, upcomingStart } from './access.ts'
 
 test('a clock marks a planned step and a person marks a live request independently of access', ctx => {
   const { doc } = panelDOM(ctx)
@@ -91,4 +91,25 @@ test('the card and chart use the same reported mode even for a custom job catego
   setLanguage('en')
   renderAccess(link, { ...job, exclusive: null }, { label: '#14', running: true, state: sample() })
   assert.equal(link.getAttribute('aria-label'), '#14 · Batch 14 · Unknown access mode · Base priority -3 · In progress')
+})
+
+test('light work and an explicit exclusive reason are described in one line', ctx => {
+  const { doc } = panelDOM(ctx)
+  const card = doc.createElement('span')
+  const item = { ...job, light: true, overlapped: [3, '4', 'idle:tool:50', 0, -1, null] as unknown[] }
+  renderAccess(card, item)
+  assert.equal(card.textContent, 'Bez rezerwacji')
+  assert.match(card.title, /najniższym priorytecie/)
+  assert.equal(accessNote(item), 'Lekkie zadanie · bez rezerwacji · Działało obok pracy na wyłączność #3, #4')
+  renderAccess(card, { ...item, light_converted: true })
+  assert.equal(card.textContent, 'Współdzielone')
+  setLanguage('en')
+  assert.equal(accessNote({ ...item, light_converted: true, overlapped: 'bad' as unknown as unknown[] }),
+    'Light work past its time limit · now counts as ordinary work')
+  assert.equal(accessNote({ exclusive_reason: 'Profiles every core.', light_overlap: [7], light_declined: ' ' }),
+    'Exclusive because: Profiles every core. · Light work ran beside it: #7')
+  assert.equal(accessNote({ light_declined: '6 light jobs already run', exclusive_reason: 5 as unknown as string }),
+    'Not light: 6 light jobs already run')
+  assert.equal(accessNote({}), '')
+  setLanguage('pl')
 })

@@ -1,7 +1,8 @@
 """Stateless Streamable HTTP tools over the same authenticated machine operations."""
 from . import CONFLICT, HISTORY_SIZE, MAX_INT, MAX_NAME, MINUTE, MODES, RESOURCES, Fault, canonical, check, fields, integer, text
 from .identities import identify
-from .job_text import DESCRIPTION_HELP, NAME_HELP, MAX_SENTENCES
+from .job_text import DESCRIPTION_HELP, MAX_REASON, NAME_HELP, MAX_SENTENCES, REASON_HELP
+from .light import LIGHT_SECONDS
 from .policy import ROLES
 from .uncertainty import HELP, PATTERN
 
@@ -26,6 +27,10 @@ TYPES = {"mode": {"enum": list(MODES)}, "previous": {"enum": list(MODES)}, "scal
          "estimate": RUNTIME, "estimate_seconds": RUNTIME, "exclusive": {"type": "boolean"},
          "window": dict(type="boolean", description="The application opens a visible window. This alone sends no invitation."),
          "manual": dict(type="boolean", description="Set only when inviting a person to act. The job runs alone."),
+         "exclusive_reason": dict(type="string", minLength=1, maxLength=MAX_REASON,
+                                  description="Request exclusive access and say why. " + REASON_HELP),
+         "light": dict(type="boolean", description="Short one-process work that must never wait: it starts at once at the "
+                       f"lowest CPU priority, reserves nothing and becomes ordinary work after {LIGHT_SECONDS} seconds."),
          "uncertainty": dict(type=["string", "null"], pattern="^" + PATTERN + "$",
                              description=HELP + " Use null to restore the machine default."),
          "depends": {"type": "array", "items": {"type": "integer"}},
@@ -43,7 +48,8 @@ TOOLS = {
     "submit": ("Submit an approved recipe once. Write a human-readable name and a description of the goal "
                f"and expected result in 1 to {MAX_SENTENCES} sentences. Supply an idempotency key and runtime "
                "in seconds.", "submit", ("recipe", "key", "name", "description", "priority", "estimate"),
-               ("project", "depends", "review", "dispatch", "uncertainty", "window", "manual", *WORK)),
+               ("project", "depends", "review", "dispatch", "uncertainty", "window", "manual", "light",
+                "exclusive_reason", *WORK)),
     "set_mode": ("Change future scheduling on this machine. The default priority mode balances base priority "
                  "and waiting time. Strict uses only the base priority, so lower priorities may wait indefinitely.",
                  "mode", ("revision", "previous", "mode"), ()),

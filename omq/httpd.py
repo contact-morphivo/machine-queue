@@ -144,6 +144,9 @@ class Server(ThreadingHTTPServer):
     # POSIX needs SO_REUSEADDR for a prompt restart while sockets are in TIME_WAIT.
     # On Windows it can let a second listener bind to the same endpoint.
     allow_reuse_address = os.name == "posix"
+    # Held reads end together when one change wakes them, and their clients reconnect at once.
+    # The default backlog of five resets those connections. The OS may cap this lower.
+    request_queue_size = proofs.CHALLENGE_LIMIT
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
@@ -155,6 +158,7 @@ class Server(ThreadingHTTPServer):
         if now >= getattr(self, "next_step", 0):
             self.next_step = now + POLL_SECONDS
             self.api.engine.step()
+            self.api.engine.waits.tick()
             self.alerts.poll()
 
     def handle_error(self, request, client_address):
@@ -182,5 +186,9 @@ def serve(home):
             private_write(home / "runtime.json", runtime)
             api.engine.step()
             print("Machine Queue ready", server.server_port, flush=True)
-            server.serve_forever(poll_interval=POLL_SECONDS)
+            try:
+                server.serve_forever(poll_interval=POLL_SECONDS)
+            finally:
+                # Closing the listener joins handler threads. Release held reads first.
+                api.engine.waits.close()
         store.checkpoint()

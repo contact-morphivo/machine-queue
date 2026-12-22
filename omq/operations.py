@@ -1,15 +1,16 @@
 """Conditional user operations. The transport supplies authenticated principals."""
-from . import (CONFLICT, FORBIDDEN, MAX_KEY, MAX_RAM, MAX_REMINDER_MINUTES, MODES, PERCENT, TERMINAL, check,
+from . import (CONFLICT, FORBIDDEN, MAX_KEY, MAX_RAM, MAX_SETTING_MINUTES, MODES, PERCENT, TERMINAL, check,
                fields, integer, text)
-from . import uncertainty
+from . import blocks, uncertainty
 from .leases import nested
+from .light import classify
 from .policy import can_end_manual, can_read, fingerprint, permit, priority, resolve
 from .processes import lineage
 from .transitions import cancel
 
 GRACE_SECONDS = 90
 SETTING_NAMES = {"reminder": "reminder_minutes", "uncertainty": "uncertainty_defaults"}
-SETTINGS = ("mode", "headroom", *SETTING_NAMES, "paused", "draining")
+SETTINGS = ("mode", "headroom", "blocks", *SETTING_NAMES, "paused", "draining")
 EDITS = ("estimate", "priority", "review", "cancel", "progress", "end-manual")
 
 
@@ -36,6 +37,7 @@ def submit(store, config, actor, body, now, recipes_only=False, related=lineage,
         nested(job, store.get(ticket), store.lease(ticket), link, body.get("client_pid"), now, parent, related)
     else:
         check(not machine["draining"], "Queue is draining", CONFLICT)
+    classify(job, store.active())
     store.insert(job, key, signature, payload)
     return job
 
@@ -48,8 +50,10 @@ def _current(body, version, previous=None):
 def _setting(key, value):
     if key == "uncertainty_defaults":
         return uncertainty.settings(value)
+    if key == "blocks":
+        return blocks.settings(value)
     if key == "reminder_minutes":
-        integer(value, 1, MAX_REMINDER_MINUTES)
+        integer(value, 1, MAX_SETTING_MINUTES)
     elif key == "mode":
         check(value in MODES, "Unknown mode")
     elif key == "headroom":

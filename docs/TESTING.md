@@ -44,7 +44,7 @@ in `tools/python_suite.py`. The file mapping in `tools/shared.mjs` assigns tags.
 | `panel` | Frame startup, locale, accessibility, elapsed clocks, graph, keyboard controls, forms, offline state and the complete two-machine flow. |
 | `daemon` | Startup, access grants, dispatch identity, leases, transitions, reconciliation and admission orchestration. |
 | `sqlite` | Migrations, crash-safe records, backups, history, estimate comparisons and rolling activity. |
-| `admission` | Resolved policy, shared capacity, exclusive work, all modes, reservations, aging and projection. |
+| `admission` | Resolved policy, shared capacity, exclusive work, all modes, reservations, aging, release gaps, work blocks and projection. |
 | `api` | Authenticated loopback routing, revision checks, role scope and MCP requests. |
 | `demo` | Recorded MCP scenario, clock conversion, replay controls, workspace handoff and recovery. |
 | `supervisor` | Process containment, heartbeat loss, terminal handling, exits, log bounds and platform adapters. |
@@ -64,6 +64,15 @@ start ahead of a partial estimate and confirm the edit still targets the same ti
 Another integration test reads a waiting job over loopback HTTP. It follows the
 reported dispatch through the real DOM controls and verifies a simulated paired
 desktop selection with both host and workspace keys.
+
+## Waiting client load
+
+`.venv/bin/python tools/wait_load.py [--clients 60] [--seconds 30]` starts a disposable
+daemon on an unused loopback port and measures, for the same clients and time, the daemon
+alone, the earlier loop with one read per poll interval and the current held reads. Half
+the clients follow a silent running job's log and half wait for queued jobs. It reports
+authenticated reads, HTTP exchanges and CPU seconds of the daemon and the clients, and
+takes about a minute and a half. Run it through the machine's queue like other test work.
 
 ## Desktop smoke test
 

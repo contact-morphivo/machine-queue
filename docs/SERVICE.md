@@ -77,7 +77,7 @@ ordinary CLI operations is the local owner. `omq mcp` defaults to the agent.
 | Owner | Local commands, administration, identity issuance and revocation, project and machine controls. |
 | Named agent | Approved recipes, own status, results, log, progress, estimate, review acknowledgment and cancellation. `--local-exec` additionally allows local commands and interactive attachments. |
 | Orchestrator | Approved recipes, scheduling mode, reminder interval, priority and estimates, project job management, events and dispatch inventory. |
-| Panel | Machine snapshot, mode, headroom, reminder interval, priority, estimate, dispatch inventory and ending active manual jobs. No general cancellation, command submission, console input or log API. |
+| Panel | Machine snapshot, mode, headroom, work blocks, reminder interval, priority, estimate, dispatch inventory and ending active manual jobs. No general cancellation, command submission, console input or log API. |
 
 The default `agent` and `orchestrator` credentials can submit only configured
 recipes. Give workers separate names. `omq revoke alice` invalidates the named
@@ -156,6 +156,7 @@ Set `cwd` and the executable to real, trusted absolute paths on the host.
   "require_estimate": true,
   "types": {
     "job": {"access": "shared", "cores": 1, "overrides": ["cores", "mem_gb"]},
+    "step": {"light": true},
     "bench": {
       "labels": {"en": "Measurement", "pl": "Pomiar"},
       "access": "exclusive", "measurement": true, "attempts": 3, "gpu_slots": 1
@@ -177,7 +178,9 @@ Set `cwd` and the executable to real, trusted absolute paths on the host.
   the resolved type, command and version. Names and labels have no scheduling power.
 - Resource fields `cores`, `mem_gb` and `gpu_slots` are minima. The default allows
   upward overrides within capacity. Supply `overrides: []` to lock all three.
-  `--exclusive` can strengthen isolation. The legacy `access: "window"` policy
+  `--exclusive-reason "Why"` can strengthen isolation (see [exclusive access](#exclusive-access)).
+  `light: true` makes the type's jobs [light](#light-work) by default. A light type must
+  be shared and cannot preempt or use an off-screen slot. The legacy `access: "window"` policy
   retains its exclusive reservation and requires an operator, as do preempting types.
   An exclusive measurement cannot opt into preemption as a victim.
 - Set `offscreen: true` for types sharing the optional machine `offscreen_limit`.
@@ -198,6 +201,57 @@ Set `cwd` and the executable to real, trusted absolute paths on the host.
   `keep_logs`. Static principals can set `min_priority` and `max_priority`.
   Defaults are −9 through 9 for agents and −99 through 99 for operators.
 
+## Exclusive access
+
+A type with `access: "exclusive"` (every measurement) or `"window"`, and every
+manual job, is exclusive by configuration and needs no explanation. Any other
+job that asks for the whole machine must say why. Pass `--exclusive-reason
+"Why"` to `omq run`, `exclusive_reason` to HTTP or MCP `queue_submit`. The reason
+implies exclusive access. `exclusive: true` without it is refused before a
+ticket exists, as is a reason together with `exclusive: false`. The reason is one
+printable line of up to 240 characters. The job record carries it as
+`exclusive_reason` in the snapshot, the job and the history, and the panel shows it
+on the job card and in history. A type that is exclusive by configuration may
+still record a reason. Tickets accepted before this rule keep their access, and an
+identical retry of such a submission returns its original ticket.
+
+## Light work
+
+Some work is a single short step: a configure run, one compiler call or a few
+tests. Waiting behind builds and measurements costs more than it saves. Submit it
+as light with `omq run --light`, `light: true` over HTTP or MCP, or give its type
+`light: true`. An explicit `light: false` overrides the type.
+
+- A light job gets a ticket and appears as running in the snapshot, the panel and
+  the history. It starts on the next scheduling step and reserves nothing. Pauses,
+  human activity, the RAM floor, exclusive jobs and earlier reservations do not hold
+  it back, and no other job waits for it or preempts it.
+- The supervisor starts the command at the lowest CPU priority: niceness 19 on
+  POSIX and the Idle priority class on Windows. Where Python exposes it, a macOS
+  job also enters the background band. Child processes inherit the priority. If
+  the OS refuses, the command still runs at the default priority.
+- A light job declares at most 2 cores, 2 GiB of RAM, no GPU and an estimate of at
+  most 300 seconds. It cannot be manual, exclusive, a window, off-screen, nested or
+  dependent, and it cannot ask for a review. At most six light jobs run at
+  once. Otherwise it is queued as ordinary work. The record then
+  carries `light: false` and `light_declined` with the reason, and the CLI prints it.
+- A ticket refused only because six light jobs already run also carries
+  `light_deferred: true`. While it waits, the first step with a free light slot
+  makes it light again with the same ticket number, submission time and priority.
+  It must still meet the other limits, including an estimate edited in the meantime.
+  While a manual job or a measurement runs, it keeps waiting as ordinary work. A
+  deferred ticket that finds free resources first simply starts as ordinary work.
+- Work that runs longer than 300 seconds turns into ordinary running work. The
+  record gets `light_converted: true`, and admission counts its reservation from
+  then on. The command keeps its low priority.
+- An exclusive or manual job that runs beside light work lists those tickets in
+  `light_overlap`. The light job lists them in `overlapped`. Light processes
+  are supervised, so they never contaminate a measurement.
+- A light job cannot start nested queue jobs until it turns ordinary. Submit
+  such a parent as ordinary work.
+- The forecast counts no reservation for light work. It ignores the later switch
+  to ordinary work.
+
 ## Control a machine
 
 | Command | Effect |
@@ -208,6 +262,7 @@ Set `cwd` and the executable to real, trusted absolute paths on the host.
 | `omq mode shortest` | Prefer shorter known estimates with a waiting-time credit. Unknown durations follow known ones. |
 | `omq mode throughput` | Greedily fill available CPU, RAM, GPU and off-screen slots, accounting for waiting time. |
 | `omq headroom --cpu 25 --ram 4` | Keep 25 percent of logical CPUs and at least 4 GiB available for the user when admitting ordinary jobs. Applies to future grants. |
+| `omq blocks --exclusive 15 --shared 20` | Set the work block lengths in whole minutes from 1 to 1440. These are the defaults. Applies to future grants. |
 | `omq priority ID VALUE` | Change a waiting job. |
 | `omq set-estimate ID SECONDS` | Set total runtime excluding waiting. Only a manual owner or panel edit can clear the value. |
 | `omq set-estimate ID 120 --uncertainty 30%` | Change the estimate and margin together. Use `default` to follow the host again. |
@@ -231,6 +286,39 @@ earlier reservations. All modes preserve review dependencies, child allowances
 and exclusive execution. Only types explicitly marked `restartable` may be
 preempted by an authorized preemptor or human hold. This stops and restarts a
 command from the beginning. Use it only with safe repeatable work.
+
+### Release gaps and work blocks
+
+An exclusive ticket waits until the machine is empty. Until then the queue may
+start a shared ticket in the **release gap**: the time until the latest expected
+end of the running jobs, from their start and declared estimate. The shared
+ticket needs a known estimate and free resources. Its estimate plus its margin
+must end strictly inside the gap. With 60 seconds left and a 30-second margin a
+29-second job starts and a 30-second job waits. Nobody uses the gap while a running
+job has no estimate, is past its expected end or is being stopped, or while a manual
+ticket waits. The queue also refuses a gap start that, by declared estimates, would
+move the planned start of any exclusive ticket, for example through a changed
+waiting bonus. This protects the current plan only. Early or late finishes, new
+submissions and edits can still change it.
+
+**Work blocks** alternate exclusive and shared work when both wait. The first
+exclusive grant opens an exclusive block, 15 minutes by default. While shared work
+waits, a further exclusive ticket must fit its estimate in what remains of that
+block. Otherwise, or without an estimate, shared work goes first. The first shared
+grant then opens a shared block, 20 minutes by default. When no shared work waits,
+the next exclusive ticket can start at once. Without waiting exclusive tickets the
+usual admission applies, and an empty queue ends the series. A boundary never
+interrupts a running job, even one that outlasts its block. Manual work goes before
+any block and children of running jobs can still finish their parent's work. Neither
+opens a block. Within each group the selected mode and its waiting bonus still decide.
+
+`status.blocks` holds `exclusive_minutes` and `shared_minutes`, with
+`blocks_author` and `blocks_at` after the first change. `status.block` is the
+current `phase` (`exclusive` or `shared`) and its start in Unix seconds as `since`,
+or `null`. A daemon upgraded while an exclusive job runs counts that job's start as
+the first block. Waiting reasons name `Exclusive block`, `Shared block` or
+`Protecting a planned exclusive start`. The forecast replays the same gaps,
+margins and block boundaries.
 
 For example, suppose the host has 9 GiB available, the user keeps 2 GiB and a
 running job has reserved 8 GiB. If the OS confirms 6 GiB of unique memory for
@@ -373,7 +461,13 @@ All MCP submissions, dispatched jobs and agent or orchestrator HTTP submissions 
 `name` (up to 64 characters), a plain-language `description` (one to five sentences)
 and a positive integer `estimate` in seconds. The restrictions also apply to
 agent CLI runs. Use the operator's language and omit private details. The
-daemon validates these fields before issuing a new ticket. The project setting
+daemon validates these fields before issuing a new ticket. It refuses a name,
+description or exclusive reason with a question mark inside a word, such as
+`Pr?ba`, or a U+FFFD replacement character. These usually mean letters were lost
+on the way. Windows PowerShell 5.1 pipes text to other programs as ASCII. Pass the
+text as an argument or an environment variable, or first set
+`$OutputEncoding = [Text.UTF8Encoding]::new($false)`. A question mark at the end
+of a sentence passes. The project setting
 `require_estimate` can extend the estimate requirement to manual owner jobs.
 An agent can replace an estimate with another positive total. A stale mutation
 requires a new observation. See [agent examples](AGENT-WORKFLOW.md).
@@ -430,17 +524,39 @@ and generation only. A body with `parent.handle`, a missing or wrong proof retur
 | `GET /v1/health`, `/v1/snapshot`, `/v1/forecast`, `/v1/history` | Current identity, role-scoped jobs, machine forecast and recent outcomes. |
 | `GET /v1/events?after=N` | Operator cursor. After 409, reread the snapshot and resume from `status.sequence`. |
 | `POST /v1/jobs` | Supply the job fields above. Identical retries return the same ticket. Changed content, including a changed description, under the same principal and key conflicts. |
-| `GET /v1/jobs/ID`, `/v1/jobs/ID/logs?offset=N` | Ticket and attempts, or a base64 log page and next byte offset. A retired log returns 410. |
+| `GET /v1/jobs/ID`, `/v1/jobs/ID/logs?offset=N` | Ticket and attempts, or a base64 log page and next byte offset. A retired log returns 410. Add `wait=S` to hold the read (see below). |
 | `POST /v1/jobs/ID/priority`, `/estimate`, `/review`, `/progress`, `/cancel` | Conditional edits using the ticket version as `revision`. Progress also carries the attempt generation. |
 | `POST /v1/jobs/ID/attach`, `/input`, `/detach` | One volatile keyboard session per attempt. Input frames carry a strictly increasing serial. |
 | `GET /v1/challenge` | A single-use challenge for the next proof. No credential. |
 | `POST /v1/jobs/ID/start`, `/heartbeat`, `/console`, `/release` | Private supervisor channel proving the attempt-scoped lease (`id=lease`). |
-| `POST /v1/mode`, `/headroom`, `/reminder`, `/uncertainty`, `/paused`, `/draining` | Machine settings using `status.revision`. |
+| `POST /v1/mode`, `/headroom`, `/blocks`, `/reminder`, `/uncertainty`, `/paused`, `/draining` | Machine settings using `status.revision`. |
 | `POST /v1/agents`, `/revoke`, `/backup` | Owner administration. |
 | `POST /v1/estimates`, `/inventory` | Read comparable durations or report an authorized dispatch inventory. |
 | `GET /api/snapshot`, `/api/graph`, `/api/problems` | Panel views. |
 | `POST /api/end-manual` | Stop a running manual job with `can_end_manual` set. Send its `ticket`, `pid`, `since` and current job version as `revision`. A 204 accepts the request. A stale card returns 409. |
-| `POST /api/priority`, `/api/estimate`, `/api/mode`, `/api/headroom`, `/api/reminder`, `/api/uncertainty`, `/api/inventory` | Panel operations using the same validators. Success returns 204. |
+| `POST /api/priority`, `/api/estimate`, `/api/mode`, `/api/headroom`, `/api/blocks`, `/api/reminder`, `/api/uncertainty`, `/api/inventory` | Panel operations using the same validators. `/api/blocks` takes `blocks` and the observed `previous` pair. Success returns 204. |
+
+### Held reads
+
+A waiting client does not poll. `GET /v1/jobs/ID?version=V&wait=S` returns once the ticket's
+`version` differs from `V`. `GET /v1/jobs/ID/logs?offset=N&wait=S` returns once the log has
+bytes past `N` or the job is terminal or its log retired. Either returns after at most `S`
+seconds, an integer from 0 to 25, with whatever is current then. The reply, its status and its
+`X-OMQ-Proof` are exactly those of the same read without `wait`. The request is proved and its
+challenge spent before the hold, access to the ticket is checked before it and the principal is
+identified again after it, so a hold uses no open challenge, outlives no revocation and tells a
+caller nothing it could not learn by reading again. A committed change wakes held reads at
+once. Log output written by the supervisor wakes them within one service tick (0.1 s).
+
+At most 200 reads are held at once, each on one handler thread. A read beyond that bound,
+and every read while the service stops, is answered at once. `omq run`, `omq wait` and
+`omq logs --follow` hold each read for a random 12 to 25 seconds and read again at once when
+it returns unchanged after the hold. A reply that came back sooner unchanged, for example from
+a full service, is followed by a random pause of half to all of an interval that starts at
+0.1 s and doubles up to 2 s. The random draws keep clients started together from waking in
+step. A nested `omq run` needs no wake-up: the service loop admits it on its next tick. A daemon without held reads refuses
+the unknown `wait` field with 400. The client then reads without it and paces itself the same
+way. `omq logs` without `--follow`, `attach` and the panel never hold a read.
 
 ## Failure and recovery
 

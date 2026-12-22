@@ -1,6 +1,7 @@
 import { strict as assert } from 'node:assert'
 import { test } from 'node:test'
 import { connected, disconnected, retain, sameWaitingJob, sameHeadroom, validHeadroom, validPriority } from './protocol.ts'
+import { sameBlocks, validBlock, validBlocks } from './protocol.ts'
 import { change, machine, sample } from './queue.fixture.ts'
 import { manualTarget, splitProblems, visibleProblems, validIntervalMinutes } from './protocol.ts'
 import { validMargin, sameMargin, validUncertainty, supportsMode } from './protocol.ts'
@@ -133,6 +134,24 @@ test('a headroom edit compares both whole values within the service limits', () 
   assert.ok(sameHeadroom(none, { ...none }))
   assert.ok(!sameHeadroom(none, { ...none, cpu_percent: 1 }))
   assert.ok(!sameHeadroom(none, { ...none, ram_gb: 1 }))
+})
+
+test('work block durations are whole minutes up to one day and the current block names its group', () => {
+  const blocks = { exclusive_minutes: 15, shared_minutes: 20 }
+  assert.ok(validBlocks(blocks))
+  assert.ok(validBlocks({ exclusive_minutes: 1, shared_minutes: 1440 }))
+  for (const bad of [undefined, { ...blocks, shared_minutes: 0 }, { ...blocks, exclusive_minutes: 1441 }, { ...blocks, shared_minutes: 1.5 }]) {
+    assert.ok(!validBlocks(bad))
+  }
+  assert.ok(sameBlocks(blocks, { ...blocks }))
+  assert.ok(!sameBlocks(blocks, { ...blocks, exclusive_minutes: 1 }))
+  assert.ok(!sameBlocks(blocks, { ...blocks, shared_minutes: 1 }))
+  for (const ok of [undefined, null, { phase: 'shared', since: 1 }, { phase: 'exclusive', since: 1700000000 }] as const) {
+    assert.ok(validBlock(ok))
+  }
+  for (const bad of [{ phase: 'other', since: 1 }, { phase: 'shared', since: 0 }, { phase: 'shared', since: 1.5 }]) {
+    assert.ok(!validBlock(bad as never))
+  }
 })
 
 test('a ticket is editable only while the same job waits with the original priority', () => {

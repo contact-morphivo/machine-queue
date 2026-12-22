@@ -1,6 +1,7 @@
 import { current, manualTarget, modes, validHeadroom, validIntervalMinutes, sameHeadroom, type Control, type Entry, type Job, type Review, type Snapshot } from '../protocol.ts'
 import { limits } from '../constants.ts'
 import { validMargin, sameMargin, validUncertainty, supportsMode, type Margin } from '../protocol.ts'
+import { validBlock, validBlocks, sameBlocks, type Blocks } from '../protocol.ts'
 
 const text = (value: string) => typeof value === 'string' && value.trim().length > 0
 const optional = (value?: string) => value === undefined || text(value)
@@ -62,6 +63,11 @@ function validInterval({ reminder_minutes, reminder_author, reminder_at }: Snaps
     (reminder_author == null || text(reminder_author)) && (reminder_at == null || nonnegative(reminder_at))
 }
 
+function validTurns({ blocks, blocks_author, blocks_at, block }: Snapshot['status']) {
+  return (blocks === undefined || validBlocks(blocks)) && (blocks_author == null || text(blocks_author)) &&
+    (blocks_at == null || nonnegative(blocks_at)) && validBlock(block)
+}
+
 function validBounds(s: Snapshot['status']) {
   return (s.uncertainty_defaults === undefined || validMargin(s.uncertainty_defaults)) &&
     (s.uncertainty_author == null || text(s.uncertainty_author)) && (s.uncertainty_at == null || nonnegative(s.uncertainty_at)) &&
@@ -69,7 +75,7 @@ function validBounds(s: Snapshot['status']) {
 }
 
 export function validExtras(s: Snapshot) {
-  return validForecast(s) && validInterval(s.status) && validBounds(s.status) &&
+  return validForecast(s) && validInterval(s.status) && validBounds(s.status) && validTurns(s.status) &&
     (s.status.headroom === undefined || validHeadroom(s.status.headroom) &&
       [s.status.queue_cores, s.status.ram_floor_gb].every(n => n !== undefined && nonnegative(n))) &&
     (s.reviews === undefined || Array.isArray(s.reviews) && s.reviews.every(validReview)) &&
@@ -90,6 +96,13 @@ function marginChange(s: Snapshot, { previous, uncertainty_defaults: next }: Ext
   return { uncertainty_defaults: pick(next), previous: pick(observed) }
 }
 
+function turnChange(s: Snapshot, { previous, blocks: next }: Extract<Control, { action: 'blocks' }>) {
+  const observed = s.status.blocks
+  if (!observed || !validBlocks(previous) || !sameBlocks(observed, previous) || !validBlocks(next)) return
+  const pick = ({ exclusive_minutes, shared_minutes }: Blocks) => ({ exclusive_minutes, shared_minutes })
+  return { blocks: pick(next), previous: pick(observed) }
+}
+
 function timeChange(s: Snapshot, change: Extract<Control, { action: 'estimate' }>) {
   const { ticket, pid, estimate_seconds, previous, uncertainty, previous_uncertainty } = change
   const current = [...s.jobs.running, ...s.jobs.waiting].find(j => j.alive && j.ticket === ticket && j.pid === pid)
@@ -103,6 +116,7 @@ function timeChange(s: Snapshot, change: Extract<Control, { action: 'estimate' }
 function payload(s: Snapshot, change: Control) {
   if (change.action === 'uncertainty') return marginChange(s, change)
   if (change.action === 'headroom') return allowance(s, change)
+  if (change.action === 'blocks') return turnChange(s, change)
   if (change.action === 'reminder') {
     const { reminder_minutes, previous } = change
     if (previous && previous === s.status.reminder_minutes && validIntervalMinutes(reminder_minutes)) {

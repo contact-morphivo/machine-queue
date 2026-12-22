@@ -4,6 +4,7 @@ import { lang, t } from '../messages.ts'
 import { second } from '../constants.ts'
 import { button, find, reconcile, write } from './dom.ts'
 import { age } from './labels.ts'
+import { accessNote } from './access.ts'
 import { historySummary } from './activity.ts'
 
 const tabs = { showQueue: '#overview', showReviews: '#reviewPane', showHistory: '#past' }
@@ -41,6 +42,8 @@ function past(node: HTMLElement, job: Entry) {
     const sign = delta < 0 ? '−' : '+'
     line(node, 'p', t('variance', sign + age(Math.abs(delta), 0)))
   }
+  const access = accessNote(job)
+  if (access) line(node, 'p', access)
   line(node, 'p', [job.project_id, job.dispatchId, t('attempts', job.attempt),
     job.exit_code != null && t('exitCode', job.exit_code)].filter(Boolean).join(' · '))
 }

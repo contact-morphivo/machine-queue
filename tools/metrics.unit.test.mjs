@@ -14,7 +14,7 @@ test('the executable walkthrough has a separate test selector and stays outside 
 })
 
 test('service modules join their component checks with test evidence kept outside production', () => {
-  for (const [file, bucket] of Object.entries({ admission: 'admission', store: 'sqlite', cli: 'cli',
+  for (const [file, bucket] of Object.entries({ admission: 'admission', blocks: 'admission', store: 'sqlite', cli: 'cli',
     runner: 'supervisor', daemon: 'daemon', httpd: 'api', mcp: 'api' })) {
     assert.ok(production(`omq/${file}.py`))
     assert.equal(component(`omq/${file}.py`), bucket)

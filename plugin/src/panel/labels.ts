@@ -31,10 +31,14 @@ export function brief(job: Job) {
   return { name, description: text && text !== name ? text : '' }
 }
 
-export function category(job: Job) {
+function typeName(job: Job) {
   const { class: kind, project_id, type_labels } = job
   if (type_labels) return type_labels[lang()] ?? type_labels.en
   return !project_id && names.has(kind) ? t(kind as Message) : kind
+}
+
+export function category(job: Job) {
+  return job.light === true ? typeName(job) + ' · ' + t('light') : typeName(job)
 }
 
 export function attempt(job: Job) {

@@ -1,10 +1,13 @@
 """Serialize decisions and grants. Execute no external command inside a transaction."""
+from contextlib import contextmanager
+
 from . import EXIT_FAILURE, HISTORY_SIZE, NOT_FOUND, Fault
-from . import admission, forecast, history, operations, processes, runner, transitions
+from . import admission, forecast, history, light, operations, processes, runner, transitions
 from .console import Console
 from .containment import windows_busy
 from .policy import validate
 from .runner import launch_runner
+from .waits import Waits
 
 
 class Engine:
@@ -23,9 +26,18 @@ class Engine:
         self.runners = []
         self.sample = {}
         self.console = Console()
+        self.waits = Waits()
+
+    @contextmanager
+    def tx(self):
+        """A store transaction that wakes held reads once it commits a new event."""
+        with self.store.tx():
+            yield
+            sequence = self.store.sequence()
+        self.waits.publish(sequence)
 
     def mutate(self, actor, operation, body, ticket=None, recipes_only=False, parent=None):
-        with self.store.tx():
+        with self.tx():
             now = self.clock()
             if operation == "submit":
                 return operations.submit(self.store, self.config, actor, body, now, recipes_only, parent=parent)
@@ -39,7 +51,7 @@ class Engine:
             raise Fault("Unknown operation", NOT_FOUND)
 
     def signal(self, ticket, key, operation, body):
-        with self.store.tx():
+        with self.tx():
             return transitions.signal(self.store, ticket, key, operation, body, self.clock())
 
     def _limits(self):
@@ -78,7 +90,8 @@ class Engine:
                 continue
             members = self._inspect(job, now)
             owned.update(p.pid for p in members or [])
-            if not job["parent"]:
+            # Light work reserves no memory, so the free-memory sample owes it nothing back.
+            if not job["parent"] and not light.unreserved(job):
                 committed += processes.committed_ram(members, job["mem_gb"])
             if transitions.lost(self.store, job, now):
                 lease = self.store.lease(job["ticket"])
@@ -101,7 +114,12 @@ class Engine:
         waiting = [j for j in rows if j["state"] == "waiting"]
         for job in active:
             transitions.conflict(self.store, job, self.sample["competing_pids"], now.now)
-        choices, decision = admission.plan(active, waiting, self._limits(), now.now)
+        light.advance(self.store, active, now.now)
+        light.restore(self.store, rows, now.now)
+        limits = self._limits()
+        choices, decision = admission.plan(active, waiting, limits, now.now)
+        if decision.block != limits["block"]:
+            self.store.put_block(decision.block, now.now)
         for ticket in decision.preempt:
             transitions.fence(self.store, live[ticket], "preempt", now.now)
         return [transitions.reserve(self.store, live[n], now, self.home, self.config["machine"]) for n in choices]
@@ -110,14 +128,14 @@ class Engine:
         try:
             self.runners.append(self.launch(task))
         except OSError:
-            with self.store.tx():
+            with self.tx():
                 job = self.store.get(task["ticket"])
                 if job["state"] == "granted" and job["attempt"] == task["generation"]:
                     transitions.complete(self.store, job, EXIT_FAILURE, self.clock().now)
 
     def step(self):
         self.runners = [p for p in self.runners if p.poll() is None]
-        with self.store.tx():
+        with self.tx():
             now = self.clock()
             self._cleanup(now.now)
             owned, stops, committed = self._settle(now)

@@ -11,12 +11,13 @@ from .identities import identify, issue, retire, verifier
 from .operations import EDITS, SETTINGS
 from .policy import can_read
 from .proofs import LEASE
-from .runner import log_page
+from .runner import log_page, log_size
 from .transitions import SIGNALS
+from .waits import HOLD_SECONDS
 
 ITEM = re.compile(r"/v1/jobs/([1-9]\d*)(?:/([a-z]+))?")
 MAX_CURSOR = 9_223_372_036_854_775_807
-PANEL_OPERATIONS = ("mode", "headroom", "reminder", "uncertainty", "estimate", "priority", "end-manual")
+PANEL_OPERATIONS = ("mode", "headroom", "blocks", "reminder", "uncertainty", "estimate", "priority", "end-manual")
 # The job channel: a supervisor proves its lease, never a principal.
 CHANNEL = (*SIGNALS, "console")
 VIEWS = {"/api/snapshot": None, "/v1/snapshot": None, "/v1/forecast": "forecast",
@@ -34,11 +35,14 @@ def parse(uri):
     return split.path, dict(pairs)
 
 
+def _number(raw, high=MAX_CURSOR):
+    check(raw.isdecimal() and len(raw) <= len(str(high)), "Expected a nonnegative cursor")
+    return integer(int(raw), 0, high)
+
+
 def _offset(query, name):
     fields(query, (name,))
-    raw = query.get(name, "0")
-    check(raw.isdecimal() and len(raw) <= len(str(MAX_CURSOR)), "Expected a nonnegative cursor")
-    return integer(int(raw), 0, MAX_CURSOR)
+    return _number(query.get(name, "0"))
 
 
 def _operator(actor):
@@ -73,6 +77,27 @@ def _item(engine, actor, match, query):
     return row
 
 
+class Cursor:
+    """What a held job read waits for: another version, or log bytes past an offset, or the end of the job."""
+
+    def __init__(self, engine, ticket, logs, position):
+        self.engine = engine
+        self.ticket = ticket
+        self.logs = logs
+        self.position = position
+        self.row = None
+
+    def ready(self):
+        with self.engine.store.lock:
+            self.row = self.engine.store.get(self.ticket)
+        if not self.logs:
+            return self.row["version"] != self.position
+        return self.row["state"] in TERMINAL or bool(self.row.get("logs_removed")) or self.size() > self.position
+
+    def size(self):
+        return log_size(self.engine.home, self.row)
+
+
 class Api:
     def __init__(self, engine, instance):
         self.engine = engine
@@ -102,8 +127,29 @@ class Api:
                 return self._signal(match, key, body)
         actor = identify(self.engine, key)
         if body is None:
+            actor, query = self._hold(actor, key, path, query)
             return self.read(actor, path, query)
         return self.write(actor, path, body, parent)
+
+    def _hold(self, actor, key, path, query):
+        """Hold a job or log read that asks to `wait` until it moves past the client's cursor.
+
+        Access is checked before holding, and the principal is identified again after it, so a
+        hold neither reveals another job's changes nor outlives a revocation."""
+        match = ITEM.fullmatch(path)
+        if not match or "wait" not in query:
+            return actor, query
+        check(match[2] in (None, "logs"), "Unknown job endpoint", NOT_FOUND)
+        query = dict(query)
+        seconds = _number(query.pop("wait"), HOLD_SECONDS)
+        logs = match[2] == "logs"
+        cursor = Cursor(self.engine, int(match[1]), logs, _offset(query, "offset" if logs else "version"))
+        moved = cursor.ready()
+        check(can_read(actor, cursor.row), "Access denied", FORBIDDEN)
+        if not moved and self.engine.waits.hold(cursor.ready, seconds, cursor.size if logs else None):
+            actor = identify(self.engine, key)
+        query.pop("version", None)
+        return actor, query
 
     def _signal(self, match, key, body):
         ticket = int(match[1])

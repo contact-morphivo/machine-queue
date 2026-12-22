@@ -5,6 +5,7 @@ from unittest.mock import Mock
 from omq import digest
 from omq import GIB
 from omq.admission import PROTECT_AFTER
+from omq.leases import receipt
 from support import actor, request, service
 
 
@@ -84,3 +85,41 @@ class Allocation(TestCase):
         self.engine.step()
         self.engine.launch.assert_called_once()
         self.assertEqual(self.engine.snapshot()["status"]["queue_cores"], 6)
+
+    def finish(self, ticket):
+        token = self.engine.launch.call_args[0][0]["token"]
+        self.engine.signal(ticket, digest(token), "start", dict(generation=1, pid=40 + ticket, born=101))
+        self.engine.signal(ticket, digest(token), "release", dict(generation=1, receipt=receipt(token, 1, 0)))
+
+    def test_work_blocks_persist_across_grants_without_a_settings_revision_and_reset_on_an_empty_queue(self):
+        clock, store = self.engine.clock(), self.engine.store
+        self.engine.mutate(self.operator, "blocks", {
+            "blocks": {"exclusive_minutes": 1, "shared_minutes": 2}, "revision": 1})
+        self.add("measure", project="second", estimate=60)
+        self.add("again", project="second", estimate=60)
+        self.add("build", estimate=30)
+        self.engine.step()
+        self.assertEqual(store.settings()["block"], dict(phase="exclusive", since=100))
+        self.assertEqual(store.settings()["revision"], 2)
+        status = self.engine.snapshot()["status"]
+        self.assertEqual((status["blocks"], status["block"]), (dict(exclusive_minutes=1, shared_minutes=2),
+                                                               dict(phase="exclusive", since=100)))
+        self.assertEqual(status["blocks_author"], "owner")
+        with store.tx():
+            store.put_block(dict(phase="exclusive", since=clock.now - 20), clock.now)
+        self.finish(1)
+        self.engine.step()
+        # The second measurement would end after the first block, so the waiting build goes first.
+        self.assertEqual(store.get(3)["state"], "granted")
+        self.assertEqual(store.settings()["block"], dict(phase="shared", since=100))
+        changes = [e for e in store.events(0) if e["kind"] == "block"]
+        self.assertEqual((changes[-1]["actor"], changes[-1]["detail"]), ("daemon", dict(new=dict(phase="shared", since=100))))
+        self.finish(3)
+        self.engine.step()
+        self.assertEqual(store.get(2)["state"], "granted")
+        self.assertEqual(store.settings()["block"], dict(phase="exclusive", since=100))
+        self.finish(2)
+        self.engine.step()
+        self.assertIsNone(store.settings()["block"])
+        self.assertIsNone(self.engine.snapshot()["status"]["block"])
+        self.assertEqual(store.settings()["revision"], 2)

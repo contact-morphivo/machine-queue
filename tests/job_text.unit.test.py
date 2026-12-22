@@ -1,7 +1,7 @@
 from unittest import TestCase
 
 from omq import Fault, MAX_NAME
-from omq.job_text import job_text
+from omq.job_text import MAX_REASON, exclusive_reason, job_text
 
 
 class JobText(TestCase):
@@ -30,3 +30,28 @@ class JobText(TestCase):
         with self.assertRaisesRegex(Fault, "description"):
             job_text(dict(name="Check totals"), True)
         self.assertEqual(job_text({"name": "build"}, False), dict(label="build", display_name="build"))
+
+    def test_lost_letters_are_refused_with_guidance_but_questions_pass(self):
+        # A Windows PowerShell 5.1 pipe replaces every non-ASCII letter with "?".
+        for body in (dict(name="Zg?o? b??d", description="Check totals."),
+                     dict(name="Check totals", description="Por?wnaj wyniki. Poka? r??nice."),
+                     dict(name="Check totals", description="Broken \ufffd text."),
+                     dict(name="Check", description="Pr?ba.")):
+            with self.subTest(body=body), self.assertRaisesRegex(Fault, "Letters were lost.*OutputEncoding"):
+                job_text(body, True)
+        with self.assertRaisesRegex(Fault, "Invalid name. Letters were lost"):
+            job_text(dict(name="gr??d"), False)
+        # A lost letter at the end of a word looks like a question and passes.
+        self.assertEqual(job_text(dict(name="Sprawd? sumy"), False)["label"], "Sprawd? sumy")
+        for text in ("Is it ready? Report the totals.", "Why?", "Ready?! Then report.", "Czy gotowe? Pokaż różnice."):
+            with self.subTest(text=text):
+                self.assertEqual(job_text(dict(name="Check?", description=text), True)["description"], text)
+
+    def test_exclusive_reason_is_one_printable_intact_line(self):
+        self.assertEqual(exclusive_reason("  The profiler needs an idle GPU. "), "The profiler needs an idle GPU.")
+        self.assertEqual(len(exclusive_reason("x" * MAX_REASON)), MAX_REASON)
+        for value in (None, 1, "", "   ", "two\nlines", "x" * (MAX_REASON + 1)):
+            with self.subTest(value=value), self.assertRaisesRegex(Fault, "exclusive_reason.*one printable line"):
+                exclusive_reason(value)
+        with self.assertRaisesRegex(Fault, "exclusive_reason. Letters were lost"):
+            exclusive_reason("Pomiar wymaga ca?ej maszyny")

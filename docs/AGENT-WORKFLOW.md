@@ -343,6 +343,12 @@ a description and its dispatch. The service reserves the machine exclusively.
 The panel marks planned participation and adds the test to **Needs you** on start.
 Keep the worker conversation open to confirm the result and close the test.
 
+Ask for the whole machine outside these cases only with a reason:
+`--exclusive-reason "Why"` or `exclusive_reason` in `queue_submit`. Submit a single
+short step, such as a configure run, one compiler call or a few tests, with
+`--light` or `light: true`. It starts at once without a reservation at the lowest
+CPU priority. See [light work](SERVICE.md#light-work).
+
 For an automated replay with a visible window, use `--window` or `window: true`.
 For a hands-on test with a visible window, specify both options. A type's
 `human_prompt` supplies the wording of an explicit invitation. A window,

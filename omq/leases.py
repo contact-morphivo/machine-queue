@@ -4,6 +4,7 @@ import secrets
 from . import (CONFLICT, FORBIDDEN, LEASE_SECONDS, TOKEN_BYTES, canonical, check, digest,
                integer)
 from .admission import cost, fits
+from .light import unreserved
 from .processes import lineage
 
 
@@ -50,6 +51,7 @@ def nested(job, parent, lease, link, caller, clock, proof, related=lineage):
     check(job["project_id"] == parent["project_id"] and job["actor"] == parent["actor"], "Wrong owner", FORBIDDEN)
     check(not job["depends"] and "review" not in job and not job["exclusive"],
           "A dependent or exclusive child could deadlock its parent")
+    check(not unreserved(parent), "Light work cannot start queued children. Submit the parent as ordinary work")
     check(fits(cost(job), cost(parent)), "Child request exceeds the root reservation", CONFLICT)
     job["parent"] = parent["ticket"]
 

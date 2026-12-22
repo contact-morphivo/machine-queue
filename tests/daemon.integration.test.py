@@ -1,4 +1,5 @@
 """Use isolated machines and controlled commands. No installed daemon is contacted."""
+from io import BytesIO, StringIO
 import json
 import os
 from pathlib import Path
@@ -13,13 +14,15 @@ from queue import Queue
 import unittest
 import psutil
 from omq.client import call, request
-from omq import CONFLICT, EXIT_FAILURE, Fault, digest
+from omq import CONFLICT, EXIT_FAILURE, POLL_SECONDS, TIMEOUT, Fault, digest
+from omq.cli import follow
 from omq.client import supervisor
 from omq.config import read, connect_info, private_write
 from omq.runner import receipt_file
 
 PYTHON = [sys.executable, "-B"]
 LIMIT = 25
+ALONE = ("--exclusive-reason", "Holds the whole machine.")
 BLOCKED = """import socket, sys
 with socket.create_connection(('127.0.0.1', int(sys.argv[1])), timeout=20) as s:
     print('started', flush=True)
@@ -68,7 +71,7 @@ class Machine(unittest.TestCase):
 
     def test_submitting_shell_exits_before_job_finishes_and_before_next_admission(self):
         listener, command = self.barrier()
-        submit = self.cli + ["run", "--detach", "--exclusive", "--name", "Gate", "--key", "alpha", "--"] + command
+        submit = self.cli + ["run", "--detach", *ALONE, "--name", "Gate", "--key", "alpha", "--"] + command
         shell = (["/bin/sh", "-c", '"$@"', "submitter"] if os.name == "posix" else
                  [os.environ["COMSPEC"], "/d", "/c"])
         ticket = subprocess.check_output(shell + submit, timeout=LIMIT, env=self.env, text=True).strip()
@@ -86,6 +89,41 @@ class Machine(unittest.TestCase):
         self.assertEqual(self.run_cli("logs", ticket).splitlines(), [b"started", b"completed"])
         self.assertEqual(json.loads(self.run_cli("wait", other))["outcome"], "succeeded")
         self.assertEqual(self.run_cli("logs", other).strip(), b"42")
+
+    def test_waiting_clients_hold_one_read_each_until_the_job_moves(self):
+        listener, command = self.barrier()
+        self.run_cli("run", "--detach", "--", *command)
+        sent = []
+
+        def send(path, body=None, hold=0):
+            sent.append(path)
+            return call(self.home, "owner", path, body, hold=hold)
+
+        outputs = {op: StringIO() for op in ("follow", "wait")}
+        for out in outputs.values():
+            out.buffer = BytesIO()
+        results = {}
+        threads = [threading.Thread(target=lambda op=op: results.update({op: follow(send, 1, outputs[op], op)}))
+                   for op in outputs]
+        for thread in threads:
+            thread.start()
+        with listener.accept()[0] as connection:
+            deadline = time.monotonic() + LIMIT
+            while b"started" not in outputs["follow"].buffer.getvalue() and time.monotonic() < deadline:
+                time.sleep(POLL_SECONDS)
+            before = len(sent)
+            time.sleep(1)
+            idle = len(sent) - before
+            connection.sendall(b"!")
+            finished = time.monotonic()
+            for thread in threads:
+                thread.join(LIMIT)
+        # Polling sent ten reads a second per client. A held read sends none until the job moves.
+        self.assertLessEqual(idle, 2)
+        self.assertLess(time.monotonic() - finished, TIMEOUT)
+        self.assertEqual(results, {"follow": 0, "wait": 17})
+        self.assertEqual(outputs["follow"].buffer.getvalue().splitlines(), [b"started", b"completed"])
+        self.assertTrue(all("wait=" in path for path in sent))
 
     def test_restart_after_hard_stop_recovers_running_command_and_guards_against_replay(self):
         listener, command = self.barrier()
@@ -113,7 +151,7 @@ class Machine(unittest.TestCase):
 
     def offline(self):
         listener, command = self.barrier()
-        self.run_cli("run", "--detach", "--exclusive", "--", *command)
+        self.run_cli("run", "--detach", *ALONE, "--", *command)
         handle = listener.accept()[0]
         self.addCleanup(handle.close)
         self.server.kill()
@@ -174,7 +212,7 @@ class Machine(unittest.TestCase):
             command = [*PYTHON,"-c",
                        "import os,subprocess,sys; p=subprocess.Popen(sys.argv[1:]); sys.exit(p.wait())",
                        *PYTHON,"-c","import os; os.setpgid(0,0)\n"+BLOCKED,command[-1]]
-        self.run_cli("run","--detach","--exclusive","--",*command)
+        self.run_cli("run","--detach",*ALONE,"--",*command)
         with listener.accept()[0] as connection:
             row = call(self.home,"owner","/v1/jobs/1")
             child = psutil.Process(row["pid"])
@@ -322,7 +360,7 @@ class Machine(unittest.TestCase):
 
     def test_worker_restart_and_permanent_absence_never_own_work(self):
         listener, command = self.barrier()
-        self.run_cli("run","--detach","--exclusive","--",*command)
+        self.run_cli("run","--detach",*ALONE,"--",*command)
         with listener.accept()[0] as connection:
             self.run_cli("run", "--detach", "--estimate", "15", "--uncertainty", "100%", "--",
                          *PYTHON, "-c", "print('done')")
@@ -343,16 +381,31 @@ class Machine(unittest.TestCase):
         self.assertEqual(self.run_cli("logs","3").strip(),b"no panel ever")
 
     def test_nested_exclusive_parent_lends_grant_to_synchronous_child(self):
-        output = self.run_cli("run", "--exclusive", "--cores", "2", "--", *PYTHON, "-m", "omq",
+        output = self.run_cli("run", *ALONE, "--cores", "2", "--", *PYTHON, "-m", "omq",
                               "run", "--cores", "2", "--", *PYTHON, "-c", "print('child output')")
         self.assertIn(b"child output", output)
         child = call(self.home, "owner", "/v1/jobs/2")
         self.assertEqual((child["parent"], child["exit_code"]), (1, 0))
         self.assertEqual(call(self.home, "owner", "/v1/jobs/1")["outcome"], "succeeded")
 
+    def test_light_work_runs_at_the_lowest_priority_beside_an_exclusive_job(self):
+        listener, command = self.barrier()
+        self.run_cli("run", "--detach", *ALONE, "--", *command)
+        with listener.accept()[0] as connection:
+            idle = "getattr(psutil, 'IDLE_PRIORITY_CLASS', 19)"
+            output = self.run_cli("run", "--light", "--estimate", "30", "--", *PYTHON, "-c",
+                                  f"import psutil, time; time.sleep(1); print(psutil.Process().nice() == {idle})")
+            self.assertEqual(output.strip(), b"True")
+            connection.sendall(b"!")
+            self.run_cli("wait", "1", code=17)
+        light, alone = (json.loads(self.run_cli("job", n)) for n in ("2", "1"))
+        self.assertEqual((light["light"], light["outcome"], alone["exclusive_reason"]), (True, "succeeded", ALONE[1]))
+        self.assertEqual(alone["light_overlap"], [2])
+        self.assertEqual(light["overlapped"], [1])
+
     def test_cancel_only_target_and_report_in_history(self):
         listener, command = self.barrier()
-        self.run_cli("run", "--detach", "--exclusive", "--", *command)
+        self.run_cli("run", "--detach", *ALONE, "--", *command)
         with listener.accept()[0]:
             self.run_cli("cancel", "1")
             result = json.loads(self.run_cli("wait", "1", code=125))
@@ -386,6 +439,7 @@ class Machine(unittest.TestCase):
         first = self.home
         self.run_cli("mode", "shortest")
         self.run_cli("headroom", "--cpu", "50", "--ram", "1")
+        self.run_cli("blocks", "--exclusive", "5", "--shared", "10")
         self.run_cli("pause")
         self.run_cli("run", "--detach", "--key", "same", "--", *PYTHON, "-c", "print('first')")
         self.home = first.parent / "other"
@@ -395,6 +449,8 @@ class Machine(unittest.TestCase):
         self.assertEqual(self.run_cli("run", "--key", "same", "--", *PYTHON, "-c", "print('second')").strip(), b"second")
         self.assertEqual(call(first, "owner", "/v1/jobs/1")["state"], "waiting")
         self.assertEqual(call(self.home, "owner", "/v1/snapshot")["status"]["mode"], "priority")
+        self.assertEqual(call(self.home, "owner", "/v1/snapshot")["status"]["blocks"], dict(exclusive_minutes=15, shared_minutes=20))
+        self.assertEqual(call(first, "owner", "/v1/snapshot")["status"]["blocks"], dict(exclusive_minutes=5, shared_minutes=10))
         self.assertNotEqual(read(first / "runtime.json")["port"], read(self.home / "runtime.json")["port"])
         self.assertEqual(len(call(first, "owner", "/v1/history")["history"]), 0)
         self.cli[-1] = str(first)

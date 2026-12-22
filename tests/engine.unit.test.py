@@ -1,8 +1,9 @@
 from unittest import TestCase
-from unittest.mock import Mock
+from unittest.mock import Mock, patch
 from omq import digest
 from omq import EXIT_FAILURE, Fault, GIB, LEASE_SECONDS
 from omq.leases import receipt, scope
+from omq.light import LIGHT_SECONDS
 from omq.operations import submit
 from support import actor, parent_proof, request, service
 
@@ -89,7 +90,7 @@ class Tests(TestCase):
         self.engine.launch.assert_called_once()
 
     def test_fence_live_job_before_granting_again_even_if_inspection_fails(self):
-        self.change("submit", request(exclusive=True))
+        self.change("submit", request(exclusive_reason="Holds the whole machine."))
         self.change("submit", request("second"))
         self.start()
         self.now.advance(LEASE_SECONDS)
@@ -201,7 +202,7 @@ class Tests(TestCase):
 
     def test_still_busy_windows_job_blocks_reassignment_after_root_exits(self):
         from unittest.mock import patch
-        self.change("submit",request(exclusive=True))
+        self.change("submit",request(exclusive_reason="Holds the whole machine."))
         self.change("submit",request("next"))
         self.start()
         self.now.advance(LEASE_SECONDS)
@@ -225,3 +226,69 @@ class Tests(TestCase):
         self.assertEqual(state["status"]["activity"]["succeeded"], 3)
         self.assertNotIn("history_seconds", self.store.get(4))
         self.assertIsNone(state["forecast"]["forecast_seconds"])
+
+    def test_light_work_runs_beside_exclusive_work_until_it_outlasts_its_limit(self):
+        reason = "Times the whole machine."
+        self.change("submit", request("measure", exclusive_reason=reason, mem_gb=4))
+        self.start()
+        self.change("submit", request("light", light=True, estimate=60, mem_gb=2))
+        self.change("submit", request("next", exclusive_reason=reason))
+        self.engine.step()
+        task = self.engine.launch.call_args[0][0]
+        self.assertEqual((task["ticket"], task["light"]), (2, True))
+        self.engine.signal(2, digest(task["token"]), "start", dict(generation=1, pid=43, born=102))
+        proc = Mock(pid=43)
+        proc.memory_full_info.return_value.uss = 2 * GIB
+        self.engine.members.return_value = [proc]
+        self.engine.step()
+        snapshot = self.engine.snapshot()
+        light, measure = (next(j for j in snapshot["jobs"]["running"] if j["ticket"] == n) for n in (2, 1))
+        self.assertEqual((light["overlapped"], measure["light_overlap"], measure["exclusive_reason"]), ([1], [2], reason))
+        self.assertEqual(snapshot["status"]["committed_ram_gb"], 2)
+        with self.store.tx(), self.assertRaisesRegex(Fault, "Light work cannot start queued children"):
+            submit(self.store, self.engine.config, actor(), request("child", client_pid=99, parent=dict(ticket=2, generation=1)),
+                   self.now, related=lambda *a: True, parent=parent_proof(scope(task["token"]), ticket=2))
+        self.engine.members.return_value = []
+        self.engine.signal(1, digest(self.engine.launch.call_args_list[0][0][0]["token"]), "release",
+                           dict(generation=1, receipt=receipt(self.engine.launch.call_args_list[0][0][0]["token"], 1, 0)))
+        with self.store.tx():
+            row = self.store.get(2)
+            row["attempt_since"] -= LIGHT_SECONDS
+            self.store.refresh(row)
+        self.engine.members.return_value = [proc]
+        self.engine.step()
+        self.assertTrue(self.store.get(2)["light_converted"])
+        self.assertEqual(self.store.get(3)["state"], "waiting")
+        self.assertEqual(self.store.get(1)["light_overlap"], [2])
+        declined = self.change("submit", request("big", light=True, cores=8, estimate=60))
+        self.assertFalse(declined["light"])
+        self.assertIn("cores", declined["light_declined"])
+
+    def test_a_ticket_deferred_by_a_full_light_limit_starts_light_once_the_slot_frees(self):
+        with patch("omq.light.LIGHT_LIMIT", 1):
+            self.change("submit", request("first", light=True, estimate=60))
+            task = self.start()
+            second = self.change("submit", request("second", light=True, estimate=60, priority=4))
+            self.assertTrue(second["light_deferred"])
+            self.engine.signal(1, digest(task["token"]), "release", dict(generation=1, receipt=receipt(task["token"], 1, 0)))
+            self.engine.step()
+        task = self.engine.launch.call_args[0][0]
+        self.assertEqual((task["ticket"], task["light"]), (2, True))
+        row = self.store.get(2)
+        self.assertEqual((row["light"], row["queued"], row["priority"]), (True, second["queued"], 4))
+
+    def test_held_reads_wake_once_per_committed_event_and_never_on_a_quiet_step(self):
+        waits = self.engine.waits
+        self.engine.step()
+        quiet = waits.generation
+        self.engine.step()
+        self.assertEqual(waits.generation, quiet)
+        self.change("submit", request())
+        self.assertEqual((waits.published, waits.generation), (self.store.sequence(), quiet + 1))
+        task = self.start()
+        woken = waits.generation
+        self.engine.signal(1, digest(task["token"]), "heartbeat", dict(generation=1, serial=1))
+        self.assertEqual(waits.generation, woken)
+        with self.assertRaises(Fault):
+            self.change("unknown", {})
+        self.assertEqual(waits.generation, woken)

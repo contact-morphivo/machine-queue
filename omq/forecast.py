@@ -2,8 +2,8 @@
 from collections import defaultdict
 from math import ceil
 
-from . import MODES, PRIORITY_MODES, TEN_MINUTES, uncertainty
-from .admission import plan, priority_bonus
+from . import MODES, PRIORITY_MODES, TEN_MINUTES, blocks, uncertainty
+from .admission import UNSETTLED, plan, priority_bonus, simulate
 from .alerts import start, warning
 from .policy import can_end_manual
 
@@ -24,7 +24,7 @@ def remaining(job, now):
 
 def _end(job, now, endpoint):
     left = remaining(job, now)
-    if left is None or job["state"] in ("fencing", "uncertain"):
+    if left is None or job["state"] in UNSETTLED:
         return None
     if endpoint:
         # Use the same admission ranking for each scenario, varying only the release time.
@@ -33,22 +33,7 @@ def _end(job, now, endpoint):
 
 
 def _simulate(active, waiting, limits, now, endpoint=None):
-    active = list(active)
-    pending = {j["ticket"]: j for j in waiting}
-    elapsed = {j["ticket"]: (j["since"], _end(j, now, endpoint)) for j in active}
-    while pending:
-        grants, _ = plan(active, list(pending.values()), limits, now)
-        for ticket in grants:
-            job = pending.pop(ticket)
-            elapsed[ticket] = (now, _end(job, now, endpoint))
-            active.append(dict(job, state="running"))
-        ends = [elapsed[j["ticket"]][1] for j in active]
-        earliest = min(filter(None, ends), default=None)
-        if earliest is None:
-            break
-        now = earliest
-        active = [j for j in active if elapsed[j["ticket"]][1] != now]
-    return elapsed
+    return simulate(active, waiting, limits, now, lambda job, at: _end(job, at, endpoint))
 
 
 def _relative(active, waiting, limits, now):
@@ -216,6 +201,7 @@ def view(rows, limits, now, history, seq):
     graph_data, problems = graph(active, waiting, decision.reasons, now)
     summary, groups = projection(active, waiting, limits, now)
     status = {**limits, **summary, "sequence": seq, "rules": 1, "queue_cores": limits["budget"][0],
+              "block": blocks.current(limits, active, waiting),
               "scheduling_modes": list(MODES),
               "paused": bool(limits.get("paused") or limits.get("human_active")),
               "pause_reason": "Human activity" if limits.get("human_active") else

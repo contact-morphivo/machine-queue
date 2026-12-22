@@ -20,6 +20,8 @@
 | Interval accuracy | The share of successful jobs whose final attempt fell inside the original recorded interval, including both endpoints. Jobs without that evidence are excluded. |
 | Relative forecast | An estimate measured from the end of a named blocker when its finish time is unknown. |
 | Headroom | A per-machine allowance of logical CPU capacity and RAM left outside the budget for new reservations. |
+| Release gap | While an exclusive ticket waits for the machine to empty, the time until the latest expected end of running work. A shared job may start in it if its estimate plus margin ends strictly inside. |
+| Work block | A machine-wide turn in which waiting exclusive or shared work goes first. Its per-machine length in minutes bounds the turn only while the other kind waits. |
 | Warning | A condition worth checking, such as a long wait reported by the provider. A ticket waiting normally has no warning. |
 | Error | An explicit blocker such as a cycle, a missing process or a dependency on a dead process. |
 | History | Per-host records of finished jobs, actual outcomes, original and revised estimates and attempt counts. |
@@ -47,6 +49,10 @@
 | Selected ticket | The one open job on a machine, identified by ticket and process. Its graph node and details share this selection. |
 | Reservation | CPU cores, memory, GPU slots and exclusive access requested by a job. |
 | Access mode | A job requests shared or exclusive use of the machine. An absent value means the source did not report the mode. Job category and forecast group do not determine it. |
+| Exclusive reason | One printable line explaining why a job explicitly asks for exclusive access. Measurements, manual jobs and types that are exclusive by configuration need none. |
+| Light work | A short one-process job that starts at once at the lowest CPU priority and reserves nothing, so it never waits and nobody waits for it. Past its time limit it becomes ordinary work with its reservation. |
+| Overlap | The tickets of light work and of the exclusive or manual jobs it ran beside, recorded on both records. |
+| Lost letters | A question mark inside a word or a replacement character in submitted text, the trace of a lossy text encoding. The service refuses such text with guidance. |
 | CPU sample | Average CPU time over a sampling interval, as a percentage of all logical processors. |
 | Sidebar workspace | The desktop Orca workspace ID and display name for a path on a specific machine. |
 | Workspace window | An existing Orca desktop window that owns and displays one specific workspace on a named host. Its window key comes from the desktop. |
@@ -70,6 +76,7 @@
 | Daemon | The per-machine owner of queue state, scheduling and durable job supervision. |
 | Admission | A decision to grant a compatible set of resources, or an explanation of the wait. |
 | Foreground job | A service-owned job whose client follows the log and waits for the exit status. |
+| Held read | A job or log read that the daemon keeps open until the job's version or log moves past the client's cursor, or a bounded hold ends. It replaces polling by waiting clients. |
 | Detached job | The same service-owned job after the client returns with its identifier. |
 | Attempt | One execution of a job. A rejected measurement can trigger another attempt. |
 | Untracked build | A compiler or build tool the provider reports outside a registered build. The host can reject an affected measurement. |
@@ -161,7 +168,12 @@ active reservations. Only verified unique resident pages of root process trees
 can offset the corresponding request, rounded down to whole GiB and capped at
 that request. Inaccessible or shared pages get no credit. Admission and forecast
 both subtract each full root reservation from this adjusted capacity. The raw
-free-memory measurement stays unchanged on the panel.
+free-memory measurement stays unchanged on the panel. Light work reserves
+nothing, so its pages earn no credit and its request is subtracted only after it
+turns into ordinary work. Admission grants waiting light work before ranking
+anything else (`admission.plan`). `light.py` owns its limits, the refusal
+reasons, the return of a deferred ticket once a light slot frees, the switch to
+ordinary work and the overlap notes.
 
 The store queries terminal records by completion time for `status.activity`.
 Its rolling day covers all tickets that finished in the window, independently
@@ -299,7 +311,8 @@ flowchart TD
 - `worker.ts` owns the bridge, polling and problem count. The panel only receives data
   for display. It cannot provide URLs, shell commands or credentials.
 - `panel/panel.ts` binds stable rows and inline editors. `modes.ts` handles one host or a
-  frozen list. `headroom.ts` sends both allowances for a single host together.
+  frozen list. `headroom.ts` sends both allowances for a single host together, and
+  both work block lengths beside them.
   Both controls require matching provider support and a connected machine.
   `sections.ts` offers per-machine history and a single inbox across hosts.
   A valid server aggregate owns the full-day chart. For older sources, `activity.ts`
@@ -376,6 +389,10 @@ are absent, the timeline can order the known `estimated_start` values or the
 known `relative_start_seconds` values for a single relative plan. Unknown
 starts come last and ties remain stable. This display order creates no graph
 edges and leaves the original snapshot intact.
+
+`status.blocks` enables the work block editor, which sends `blocks` with the
+observed `previous` pair to `/api/blocks`. `status.block` reports the current phase
+and start, or `null`. A source without these fields shows that the setting needs an update.
 
 `status.uncertainty_defaults` enables per-machine settings and conditional
 duration and margin edits. The host resolves `uncertainty_seconds` from the

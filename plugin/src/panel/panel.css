@@ -112,11 +112,11 @@ nav button.offline::before { content: "!"; color: var(--red); margin-right: 6px;
 .scope input { margin: 0; padding: 0; width: auto; accent-color: var(--blue) }
 #modeDraft, #past, #inbox { margin-top: 9px }
 #modeDraft .actions { margin-top: 6px }
-#modeApply, #keepSave { background: var(--orca-primary); color: var(--orca-primary-foreground) }
-#keepSave:disabled { opacity: .5 }
-#headroom { margin-top: 9px }
-#headroom summary { font-size: 12px }
-#kept { color: var(--quiet); display: inline-block; margin-left: 5px; font-variant-numeric: tabular-nums }
+#modeApply, #keepSave, #turnSave { background: var(--orca-primary); color: var(--orca-primary-foreground) }
+#keepSave:disabled, #turnSave:disabled { opacity: .5 }
+#headroom, #blocks { margin-top: 9px }
+#headroom summary, #blocks summary { font-size: 12px }
+#kept, #turns { color: var(--quiet); display: inline-block; margin-left: 5px; font-variant-numeric: tabular-nums }
 .runtimeAlert { font-size: 11.5px; font-weight: 600; font-variant-numeric: tabular-nums }
 .runtimeAlert.late { color: var(--red) }
 #inbox .openWorker, #inbox .showTicket { display: block; color: var(--blue); margin-top: 5px; font-size: 12px; padding: 3px 0; text-align: left }

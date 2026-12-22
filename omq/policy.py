@@ -4,20 +4,21 @@ import re
 
 from . import (DEFAULT_PROJECT, DEFAULT_TYPE, FORBIDDEN, MAX_KEY,
                RESOURCES, check, digest, canonical, fields, integer, text)
-from .job_text import job_text
+from .job_text import REASON_HELP, exclusive_reason, job_text
 
 PRIORITY_LIMIT = 9
 OPERATOR_LIMIT = 99
 MAX_DEPENDENCIES = 256
 MAX_ATTEMPTS = 10
 MAX_PATH = 16_384
-FLAGS = ("measurement", "offscreen", "restartable", "preempts")
+FLAGS = ("measurement", "offscreen", "restartable", "preempts", "light")
 OWNER_FIELDS = ("task", "session", "worktree", "branch", "workspace", "environment")
 EXECUTION_FIELDS = ("argv", "env", "cwd")
 SUBMISSION = ("key", "name", "description", "project", "type", "profile", "size", "recipe", "dispatch",
-              "priority", "estimate", "uncertainty", "exclusive", "window", "manual", "depends", "review", "client_pid",
+              "priority", "estimate", "uncertainty", "exclusive", "exclusive_reason", "window", "manual", "light",
+              "depends", "review", "client_pid",
               "estimate_source", "parent", "detached", "interactive", *EXECUTION_FIELDS, *OWNER_FIELDS, *RESOURCES)
-ROLES = {"panel": {"mode", "headroom", "reminder", "uncertainty", "estimate", "priority", "inventory", "end-manual"},
+ROLES = {"panel": {"mode", "headroom", "blocks", "reminder", "uncertainty", "estimate", "priority", "inventory", "end-manual"},
          "orchestrator": {"mode", "reminder", "uncertainty", "estimate", "priority", "submit", "inventory", "cancel", "review"},
          "agent": {"submit", "progress", "review", "estimate", "cancel"}}
 REQUIREMENTS = ("require_dispatch", "require_estimate", "require_priority")
@@ -48,6 +49,11 @@ def labels(value):
     return {key: text(label) for key, label in value.items()}
 
 
+def _light_type(rule, mode):
+    check(not rule.get("light") or (mode == "shared" and not rule.get("preempts") and not rule.get("offscreen")),
+          "A light type must be shared, without preemption or an off-screen slot")
+
+
 def _type(rule):
     fields(rule, ("access", "labels", "overrides", "attempts", "human_prompt", *RESOURCES, *FLAGS))
     mode = rule.get("access", "shared")
@@ -55,6 +61,7 @@ def _type(rule):
     check(not rule.get("measurement") or (mode == "exclusive" and not rule.get("restartable")),
           "A measurement must be exclusive and cannot be preempted")
     check(mode != "window" or rule.get("human_prompt"), "A window needs a prompt")
+    _light_type(rule, mode)
     for key in ("labels", "human_prompt"):
         if key in rule:
             labels(rule[key])
@@ -181,10 +188,21 @@ def resources(body, rule, capacity):
     return values
 
 
+def exclusivity(body, rule, manual):
+    """Manual work and exclusive types are configured. Only an explicit request must say why."""
+    configured = manual or rule.get("access") in ("exclusive", "window")
+    if "exclusive_reason" in body:
+        check(body.get("exclusive", True), "exclusive_reason requests exclusive access")
+        return dict(exclusive=True, exclusive_reason=exclusive_reason(body["exclusive_reason"]))
+    check(configured or not body.get("exclusive"), "Explicit exclusive access needs exclusive_reason. " + REASON_HELP)
+    return dict(exclusive=configured)
+
+
 def access(actor, body, rule):
-    for field in ("exclusive", "window", "manual"):
+    for field in ("exclusive", "window", "manual", "light"):
         check(type(body.get(field, False)) is bool, "Expected a boolean access option")
     flags = {key: rule.get(key, False) for key in FLAGS}
+    flags["light"] = body.get("light", flags["light"])
     # Keep existing foreground policies restricted. A submitter cannot bypass a pause or personal reserve.
     foreground = rule.get("access") == "window"
     if foreground or flags["preempts"]:
@@ -195,8 +213,7 @@ def access(actor, body, rule):
         if "human_prompt" in rule:
             flags["human_prompt"] = rule["human_prompt"]
     return dict(flags, window=foreground or body.get("window", False), manual=manual, manual_override=manual and foreground,
-                exclusive=manual or body.get("exclusive", False) or rule.get("access") in ("exclusive", "window"),
-                attempt_limit=rule.get("attempts", 1))
+                attempt_limit=rule.get("attempts", 1), **exclusivity(body, rule, manual))
 
 
 def _details(job, body, actor):

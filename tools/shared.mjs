@@ -22,7 +22,7 @@ export const component = file => {
   if (/^(omq|tests)\//.test(file)) {
     const name = file.split('/').at(-1).split('.')[0]
     if (['store', 'history'].includes(name)) return 'sqlite'
-    if (['admission', 'forecast', 'policy', 'hooks'].includes(name)) return 'admission'
+    if (['admission', 'blocks', 'forecast', 'policy', 'hooks'].includes(name)) return 'admission'
     if (['httpd', 'api', 'mcp'].includes(name)) return 'api'
     if (['runner', 'processes', 'device', 'containment'].includes(name)) return 'supervisor'
     if (['cli', 'client', 'attach', '__main__'].includes(name)) return 'cli'

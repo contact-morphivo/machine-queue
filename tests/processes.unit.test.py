@@ -2,7 +2,8 @@ from unittest import TestCase
 from unittest.mock import patch, Mock
 import psutil
 from omq.processes import (process, lineage, group, stop, clock, monitor, spawn, executable,
-                          supervised, detached, boot_id)
+                          supervised, detached, boot_id, background, NICENESS)
+from types import SimpleNamespace
 from omq import GIB
 
 
@@ -92,3 +93,16 @@ class ProcessTest(TestCase):
             popen.reset_mock()
             handle = spawn("_exec",None)
             handle.stdin.write.assert_not_called()
+
+    def test_light_priority_is_the_lowest_each_platform_offers_and_a_refusal_is_harmless(self):
+        current = Mock()
+        darwin = SimpleNamespace(PRIO_DARWIN_PROCESS=4, PRIO_DARWIN_BG=0x1000, setpriority=Mock())
+        background(False, current, darwin)
+        current.return_value.nice.assert_called_once_with(NICENESS)
+        darwin.setpriority.assert_called_once_with(4, 0, 0x1000)
+        with patch("omq.processes.psutil.IDLE_PRIORITY_CLASS", 64, create=True):
+            background(True, current, SimpleNamespace())
+        current.return_value.nice.assert_called_with(64)
+        current.return_value.nice.side_effect = psutil.AccessDenied()
+        darwin.setpriority.side_effect = OSError
+        background(False, current, darwin)

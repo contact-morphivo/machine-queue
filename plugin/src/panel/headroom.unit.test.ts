@@ -4,7 +4,7 @@ import { panelDOM } from './dom.fixture.ts'
 import { find } from './dom.ts'
 import { machine } from '../queue.fixture.ts'
 import type { Save, Update } from '../protocol.ts'
-import { headroomControl } from './headroom.ts'
+import { blocksControl, headroomControl } from './headroom.ts'
 
 const previous = { cpu_percent: 0, ram_gb: 0 }
 
@@ -111,4 +111,54 @@ test('errors remain local to the editor and an old response never interrupts a d
   await Promise.all([sent, duplicate])
   assert.equal(f.notes.length, 0)
   assert.equal(calls, 3)
+})
+
+test('work blocks edit both durations together beside the headroom and show the current block', async ctx => {
+  const writes: Update[] = []
+  const { doc, get, click } = panelDOM(ctx)
+  const host = machine()
+  const turns = { exclusive_minutes: 15, shared_minutes: 20 }
+  Object.assign(host.snapshot!.status, { mode: 'priority', blocks: turns, block: { phase: 'exclusive', since: 100 } })
+  const notes: string[] = []
+  const render = blocksControl(doc, async update => { writes.push(update); return { ok: true } }, msg => notes.push(msg))
+  const box = find<HTMLDetailsElement>(doc, '#blocks')
+  const exclusive = find<HTMLInputElement>(doc, '#exclusiveTurn')
+  const shared = find<HTMLInputElement>(doc, '#sharedTurn')
+  const submit = () => find<HTMLFormElement>(doc, '#turnForm').onsubmit!(new doc.defaultView!.SubmitEvent('submit'))
+  const edit = (first: string, second: string) => {
+    exclusive.value = first
+    shared.value = second
+    exclusive.dispatchEvent(new doc.defaultView!.Event('input', { bubbles: true }))
+  }
+  render(host)
+  box.open = true
+  assert.match(get('#turns').textContent!, /15 min.*20 min.*wyłączność/)
+  host.snapshot!.status.block = { phase: 'shared', since: 200 }
+  host.snapshot!.status.blocks_author = 'Alex'
+  render(host)
+  assert.match(get('#turns').textContent!, /blok wspólny/)
+  assert.match(get('#turns').title, /Alex/)
+  assert.match(get('#turnHelp').textContent!, /Windows/)
+  for (const [first, second] of [['0', '20'], ['15', '1441'], ['2.5', '20'], ['', '20']]) {
+    edit(first, second)
+    await submit()
+    assert.ok(get('#turnAlert').textContent)
+  }
+  click('#turnCancel')
+  assert.equal(exclusive.value, '15')
+  edit('5', '30')
+  render(host)
+  assert.equal(get('#turnAlert').textContent, '')
+  await submit()
+  assert.deepEqual(writes, [{ machine: host.id, change: { action: 'blocks', previous: turns,
+    blocks: { exclusive_minutes: 5, shared_minutes: 30 } } }])
+  assert.equal(notes.length, 1)
+  delete host.snapshot!.status.block
+  render(host)
+  assert.doesNotMatch(get('#turns').textContent!, /blok/)
+  render(machine())
+  assert.match(get('#turnHelp').textContent!, /Zaktualizuj/)
+  assert.ok(exclusive.disabled && shared.disabled)
+  render({ ...host, snapshot: null })
+  assert.ok(box.hidden)
 })

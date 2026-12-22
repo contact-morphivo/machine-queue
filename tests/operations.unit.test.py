@@ -1,6 +1,7 @@
 from unittest import TestCase
 from omq import CONFLICT, FORBIDDEN, Fault
 from omq.operations import edit, configure, submit, inventory, watch, GRACE_SECONDS
+from omq.policy import fingerprint
 from omq.store import Store
 from omq.leases import grant, scope
 from support import actor, host, clock, parent_proof, request
@@ -42,6 +43,18 @@ class Operations(TestCase):
         result = self.update("end-manual", values, panel)
         self.assertEqual((result["state"], result["cancelled_by"]), ("fencing", "panel"))
         self.assertIn("manual", result["cancel_reason"])
+
+    def test_a_ticket_stored_before_reasons_were_required_keeps_its_exclusive_access(self):
+        old = request(key="old", exclusive=True)
+        with self.assertRaisesRegex(Fault, "exclusive_reason"):
+            submit(self.store, self.config, self.owner, old, self.now)
+        self.assertFalse(self.store.active())
+        row = dict(self.add("other"), exclusive=True)
+        del row["ticket"], row["id"], row["version"]
+        self.store.insert(row, "old", fingerprint(old), {})
+        replay = submit(self.store, self.config, self.owner, old, self.now)
+        self.assertEqual((replay["ticket"], replay["exclusive"]), (2, True))
+        self.assertNotIn("exclusive_reason", replay)
 
     def test_submit_with_drain_dependencies_and_key_conflicts(self):
         first = self.add()
@@ -121,6 +134,18 @@ class Operations(TestCase):
         events = self.store.events(0)
         self.assertEqual(events[0]["detail"], dict(old="priority", new="shortest"))
         self.assertEqual(events[-1]["at"], 102)
+        for value in (dict(exclusive_minutes=0, shared_minutes=20), dict(exclusive_minutes=15)):
+            with self.assertRaises(Fault):
+                change("blocks", value, 4, "panel")
+        with self.assertRaises(Fault):
+            change("blocks", dict(exclusive_minutes=5, shared_minutes=10), 4, "orchestrator")
+        stale = dict(blocks=dict(exclusive_minutes=5, shared_minutes=10), revision=4, previous=dict(exclusive_minutes=1))
+        with self.assertRaises(Fault) as conflict:
+            configure(self.store, actor("panel"), "blocks", stale, 102)
+        self.assertEqual(conflict.exception.status, CONFLICT)
+        state = configure(self.store, actor("panel"), "blocks", dict(stale, previous=dict(exclusive_minutes=15, shared_minutes=20)), 103)
+        self.assertEqual((state["blocks"], state["blocks_author"], state["blocks_at"], state["revision"]),
+                         (dict(exclusive_minutes=5, shared_minutes=10), "panel", 103, 5))
 
     def test_nested_borrow_and_reject_detached_child(self):
         root = self.add()

@@ -45,6 +45,9 @@ class Policy(TestCase):
         with self.assertRaises(Fault):
             permit(actor("orchestrator"), "headroom")
         permit(actor("panel"), "headroom")
+        permit(actor("panel"), "blocks")
+        with self.assertRaises(Fault):
+            permit(actor("orchestrator"), "blocks")
         with self.assertRaises(Fault):
             self.submit(body, actor("panel"))
         with self.assertRaises(Fault):
@@ -98,7 +101,8 @@ class Policy(TestCase):
     def test_reviews_and_type_validation(self):
         review = dict(question="Proceed?", impact="Blocks publishing")
         self.assertEqual(human(review, self.owner)["revision"], 1)
-        row, _ = self.submit(request(review=review, exclusive=True, profile="default", worktree="a"))
+        row, _ = self.submit(request(review=review, exclusive=True, exclusive_reason="Profiles the whole machine.",
+                                     profile="default", worktree="a"))
         self.assertEqual(row["review"]["requester"], "owner")
         self.assertEqual(row["worktree"], "a")
         self.assertTrue(row["exclusive"])
@@ -109,7 +113,9 @@ class Policy(TestCase):
         self.assertTrue(can_read(self.owner, job(1)))
         for item in ({"access": "wrong"}, {"labels": {"pl": "a"}}, {"measurement": True},
                      {"access": "window"}, {"offscreen": 1}, {"overrides": ["role"]}, {"cores": -1},
-                     {"measurement": True, "access": "exclusive", "restartable": True}):
+                     {"measurement": True, "access": "exclusive", "restartable": True}, {"light": 1},
+                     {"light": True, "access": "exclusive"}, {"light": True, "preempts": True},
+                     {"light": True, "offscreen": True}):
             self.types["bad"] = item
             with self.subTest(item=item), self.assertRaises(Fault):
                 validate(self.config)
@@ -183,3 +189,36 @@ class Policy(TestCase):
             with self.subTest(missing=missing), self.assertRaises(Fault):
                 self.submit({k: v for k, v in proposal.items() if k != missing})
         self.assertEqual(self.submit(proposal)[0]["initial_seconds"], 40)
+
+    def test_explicit_exclusive_access_needs_a_reason_but_configured_access_does_not(self):
+        reason = "The profiler needs every core."
+        with self.assertRaisesRegex(Fault, "needs exclusive_reason.*one printable line"):
+            self.submit(request(exclusive=True))
+        for body in (dict(exclusive=True, exclusive_reason="  " + reason), dict(exclusive_reason=reason)):
+            row, _ = self.submit(request(**body))
+            self.assertEqual((row["exclusive"], row["exclusive_reason"]), (True, reason))
+        for bad, message in ((dict(exclusive=False, exclusive_reason=reason), "requests exclusive access"),
+                             (dict(exclusive_reason="two\nlines"), "one printable line"),
+                             (dict(exclusive_reason="Wy??czno??"), "Letters were lost")):
+            with self.subTest(bad=bad), self.assertRaisesRegex(Fault, message):
+                self.submit(request(**bad))
+        self.types["bench"] = {"access": "exclusive", "measurement": True}
+        self.types["solo"] = {"access": "exclusive"}
+        validate(self.config)
+        for body in (dict(type="bench"), dict(type="solo", exclusive=True), dict(manual=True), dict(manual=True, exclusive=True)):
+            with self.subTest(body=body):
+                row, _ = self.submit(request(**body))
+                self.assertTrue(row["exclusive"])
+                self.assertNotIn("exclusive_reason", row)
+        self.assertEqual(self.submit(request(type="solo", exclusive_reason=reason))[0]["exclusive_reason"], reason)
+        self.assertFalse(self.submit(request(exclusive=False))[0]["exclusive"])
+
+    def test_light_comes_from_the_submission_or_the_type_and_the_submission_wins(self):
+        self.types["step"] = {"light": True}
+        validate(self.config)
+        self.assertTrue(self.submit(request(light=True))[0]["light"])
+        self.assertFalse(self.submit(request())[0]["light"])
+        self.assertTrue(self.submit(request(type="step"))[0]["light"])
+        self.assertFalse(self.submit(request(type="step", light=False))[0]["light"])
+        with self.assertRaisesRegex(Fault, "boolean"):
+            self.submit(request(light="yes"))

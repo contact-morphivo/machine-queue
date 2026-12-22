@@ -69,6 +69,8 @@ test('uses server sample time and separates resources from priorities', () => {
   assert.equal(category(scoped), 'timing')
   assert.equal(category({ ...scoped, type_labels: { en: 'Preview' } }), 'Preview')
   assert.equal(category({ ...scoped, type_labels: { en: 'Preview', pl: 'Podgląd' } }), 'Podgląd')
+  assert.equal(category({ ...scoped, light: true }), 'timing · Lekkie')
+  assert.equal(category({ ...job, light: false }), 'Testy')
   assert.equal(title(job), '#14 · Batch 14')
   assert.deepEqual(reservation(job), { cpu: 'CPU × 4', ram: 'RAM 6 GB', gpu: 'GPU × 1' })
   assert.equal(reservation({ ...job, cores: 0, mem_gb: 0, gpu_slots: 0 }).cpu, 'CPU × 0')

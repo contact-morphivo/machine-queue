@@ -51,7 +51,7 @@ class Transactions(TestCase):
         self.assertEqual(self.store.get(1)["attempt"],1)
 
     def test_lost_launch_after_commit_and_before_start_never_runs_twice(self):
-        self.add(exclusive=True)
+        self.add(exclusive_reason="Holds the whole machine.")
         self.add("next")
         self.engine.step()
         intent = self.engine.launch.call_args.args[0]
@@ -68,11 +68,11 @@ class Transactions(TestCase):
         self.assertEqual(new.launch.call_args.args[0]["ticket"],2)
         with self.assertRaises(Fault):
             new.signal(1,digest(intent["token"]),"start",{"generation":1,"pid":42,"born":1})
-        self.assertEqual(new.mutate(self.owner,"submit",request("same",exclusive=True))["ticket"],1)
+        self.assertEqual(new.mutate(self.owner,"submit",request("same",exclusive_reason="Holds the whole machine."))["ticket"],1)
         new.launch.assert_called_once()
 
     def test_no_backfill_while_cancellation_is_fencing_the_process_tree(self):
-        self.add(exclusive=True)
+        self.add(exclusive_reason="Holds the whole machine.")
         self.add("next")
         self.engine.step()
         task = self.engine.launch.call_args.args[0]
@@ -93,7 +93,7 @@ class Transactions(TestCase):
         self.assertEqual(self.store.get(2)["state"],"granted")
 
     def test_logical_outage_and_missing_owner_do_not_override_execution(self):
-        self.add(dispatch="ctx_X", exclusive=True, description="Check exclusive access.", estimate=30)
+        self.add(dispatch="ctx_X", exclusive_reason="Holds the whole machine.", description="Check exclusive access.", estimate=30)
         self.engine.mutate(self.owner,"inventory",{"active":["ctx_X"],"ended":[]})
         self.engine.step()
         task = self.engine.launch.call_args.args[0]

@@ -89,6 +89,21 @@ class MachineTools(TestCase):
         schema = next(t for t in self.send("tools/list")["result"]["tools"] if t["name"] == "queue_submit")
         self.assertIn("person", schema["inputSchema"]["properties"]["manual"]["description"])
 
+    def test_agent_asks_for_light_work_or_explains_exclusive_access_and_lost_letters_get_no_ticket(self):
+        props = next(t for t in self.send("tools/list")["result"]["tools"] if t["name"] == "queue_submit")["inputSchema"]["properties"]
+        self.assertEqual(props["exclusive_reason"]["maxLength"], 240)
+        self.assertIn("lowest CPU priority", props["light"]["description"])
+        spec = dict(self.host, recipe="test", name="Run report", estimate=60, priority=1, description="Inspect the totals.")
+        light = self.tool("submit", dict(spec, key="light", light=True))["structuredContent"]
+        self.assertTrue(light["light"])
+        alone = self.tool("submit", dict(spec, key="alone", exclusive_reason="Profiles every core."))["structuredContent"]
+        self.assertEqual((alone["exclusive"], alone["exclusive_reason"]), (True, "Profiles every core."))
+        for bad in (dict(name="Sprawd? r??nice"), dict(exclusive_reason="Ca?a maszyna")):
+            reply = self.tool("submit", dict(spec, key="lost", **bad))
+            self.assertTrue(reply["isError"])
+            self.assertIn("Letters were lost", reply["content"][0]["text"])
+        self.assertEqual(len(self.tool("snapshot")["structuredContent"]["jobs"]["waiting"]), 2)
+
     def test_agent_can_submit_revise_and_reset_uncertainty_with_an_owned_recipe(self):
         tools = {item["name"]: item for item in self.send("tools/list")["result"]["tools"]}
         for name in ("queue_submit", "queue_set_estimate"):

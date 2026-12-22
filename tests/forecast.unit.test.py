@@ -104,9 +104,11 @@ class Projection(TestCase):
         result, groups = projection([], rows, LIMITS, 100)
         self.assertEqual(result["long_exclusive"], [{"dispatchId": "ctx_worker", "tickets": [1, 2]}])
         self.assertEqual(result["missing_estimates"], [3])
-        self.assertEqual(result["first_shared_start"], 1300)
+        # The second ten-minute exclusive job does not fit the five minutes left in the first block.
+        self.assertEqual(result["first_shared_start"], 700)
         self.assertIsNone(result["forecast_seconds"])
-        self.assertEqual(groups, [[1], [2], [3]])
+        self.assertEqual(groups, [])
+        self.assertIsNone(rows[1]["estimated_start"])
         blocked, _ = projection([], rows, dict(LIMITS, paused=True), 100)
         self.assertIsNone(blocked["forecast_end"])
         self.assertIsNone(rows[0]["estimated_start"])
@@ -122,3 +124,21 @@ class Projection(TestCase):
         self.assertIsNone(data["relative_seconds"])
         self.assertNotIn("relative_start_seconds",pending[1])
         self.assertNotIn("relative_end_seconds",pending[0])
+
+    def test_the_forecast_replays_work_blocks_release_gaps_and_margins_like_admission(self):
+        blocks = dict(exclusive_minutes=1, shared_minutes=2)
+        limits = dict(LIMITS, blocks=blocks, block=dict(phase="exclusive", since=100))
+        rows = [job(1, state="running", since=100, estimate_seconds=60, cores=4),
+                job(2, exclusive=True, estimate_seconds=60), job(3, estimate_seconds=29, cores=4),
+                job(4, estimate_seconds=30, cores=4, queued=101)]
+        state = view(rows, limits, 100, [], 1)
+        self.assertEqual(state["status"]["block"], dict(phase="exclusive", since=100))
+        self.assertEqual(state["status"]["blocks"], blocks)
+        waiting = {j["ticket"]: j for j in state["jobs"]["waiting"]}
+        # 29 s plus the 30 s margin ends inside the 60 s release gap, 30 s does not.
+        self.assertEqual((waiting[3]["estimated_start"], waiting[2]["estimated_start"]), (100, 160))
+        self.assertEqual(waiting[4]["why"], "Exclusive block")
+        # Once the exclusive job no longer fits what remains of the block, the shared job goes first.
+        self.assertEqual(waiting[4]["estimated_start"], 129)
+        self.assertEqual(state["forecast"]["forecast_end"], 220)
+        self.assertIsNone(view([], limits, 100, [], 1)["status"]["block"])

@@ -1,18 +1,36 @@
 """Pure resource admission. Both the daemon and the forecast call choose()."""
 from typing import NamedTuple
-from . import MINUTE, PERCENT, PRIORITY_MODES, RESOURCES, MAX_INT
+from . import MINUTE, PERCENT, PRIORITY_MODES, RESOURCES, MAX_INT, blocks, uncertainty
+from .alerts import start
+from .light import unreserved
 
 AGE_STEP = 300
 TIME_CREDIT = MINUTE
 PROTECT_AFTER = 900
 BUDGET_NAMES = ("CPU threads", "GB RAM", "GPU slots", "off-screen slots")
 MEMORY = RESOURCES.index("mem_gb")
+UNSETTLED = ("fencing", "uncertain")
+PROTECTED = "Protecting a planned exclusive start"
 
 
 class Decision(NamedTuple):
     ticket: object
     reasons: dict
     preempt: list
+    block: object = None
+
+
+class Round(NamedTuple):
+    """One admission pass. `preferred` is the group a work block puts first, or None, and
+    `gap` the release gap a backfill must end inside."""
+    active: list
+    waiting: list
+    roots: list
+    spare: tuple
+    policy: dict
+    now: int
+    preferred: object
+    gap: int
 
 
 def budget(config, settings, sample):
@@ -124,16 +142,57 @@ def _interferes(job, previous, roots, total):
     return previous["exclusive"] or job["exclusive"] or not fits(cost(job), _reserved(previous, roots, total))
 
 
-def _reason(job, roots, spare, total, earlier):
+def declared_end(job, now):
+    """The release time from the declared estimate alone. A running job never lends its margin."""
+    estimate = job["estimate_seconds"]
+    if estimate and job["state"] not in UNSETTLED:
+        return (now if job["state"] == "waiting" else start(job)) + estimate
+
+
+def release_gap(active, waiting, policy, now):
+    """Seconds until running work is expected to end, or zero when an estimate is missing or exceeded."""
+    ends = [declared_end(j, now) for j in active]
+    if not ends or None in ends or min(ends) <= now:
+        return 0
+    if not policy.get("backfill", True) or any(j.get("manual") for j in waiting):
+        return 0
+    return max(ends) - now
+
+
+def _within(job, gap, policy):
+    estimate = job["estimate_seconds"]
+    return bool(estimate) and estimate + uncertainty.expand(job, policy)["uncertainty_seconds"] < gap
+
+
+def _ahead(job, earlier, gap, policy):
+    """Waiters that reserve against `job`. A shared job ending, with its margin, strictly inside the
+    release gap passes a waiting exclusive job. Waiters behind it that cannot end inside the gap hold nothing there."""
+    passing = gap and not job["exclusive"] and _within(job, gap, policy)
+    behind = False
+    for previous in earlier:
+        if passing and previous["exclusive"]:
+            behind = True
+        elif not behind or _within(previous, gap, policy):
+            yield previous
+
+
+def _order(job, previous, preferred):
+    if preferred is not None and blocks.ordinary(previous) and job["exclusive"] != previous["exclusive"]:
+        return blocks.TURNS[blocks.EXCLUSIVE if previous["exclusive"] else blocks.SHARED]
+    return "Earlier reservation"
+
+
+def _reason(job, state, earlier):
+    roots, total = state.roots, state.policy["budget"]
     over = _oversize(job, total)
     if over:
         return over
     if roots and (job["exclusive"] or any(j["exclusive"] for j in roots)):
         return "Exclusive access", [j["ticket"] for j in roots]
-    for previous in earlier:
+    for previous in _ahead(job, earlier, state.gap, state.policy):
         if _interferes(job, previous, roots, total):
-            return "Earlier reservation", [previous["ticket"]]
-    if not fits(cost(job), spare) and not job.get("manual_override"):
+            return _order(job, previous, state.preferred), [previous["ticket"]]
+    if not fits(cost(job), state.spare) and not job.get("manual_override"):
         return "Waiting for available resources", [j["ticket"] for j in roots]
 
 
@@ -150,35 +209,91 @@ def _candidates(live, waiting, active, policy, reasons):
     return ready
 
 
-def choose(active, waiting, policy, now):
-    live = {j["ticket"]: j for j in active + waiting}
+def _started(job, now):
+    return dict(job, state="running", since=now, attempt_since=now)
+
+
+def _protect(job, state, earlier):
+    """Refuse a backfill that, by declared estimates, would move any planned exclusive start."""
+    if not any(j["exclusive"] for j in earlier):
+        return None
+    quiet, now = dict(state.policy, backfill=False), state.now
+    rest = [j for j in state.waiting if j["ticket"] != job["ticket"]]
+    before = simulate(state.active, state.waiting, quiet, now, declared_end, until_quiet=True)
+    after = simulate([*state.active, _started(job, now)], rest, quiet, now, declared_end, until_quiet=True)
+    for row in rest:
+        n = row["ticket"]
+        if row["exclusive"] and n in before and after.get(n, (MAX_INT,))[0] > before[n][0]:
+            return PROTECTED, [n]
+
+
+def _wait(job, state, earlier):
+    if not job["parent"]:
+        return _reason(job, state, earlier) or _protect(job, state, earlier)
+
+
+def _arrange(ready, active, waiting, policy, now):
     roots = [j for j in active if not j["parent"]]
-    reasons = {}
-    ready = _candidates(live, waiting, active, policy, reasons)
     spare = limit(roots, policy)
     ready.sort(key=lambda j: (not bool(j["parent"]), not j.get("manual", False), rank(j, policy["mode"], now, spare)))
+    block = blocks.current(policy, active, waiting)
+    preferred = blocks.arrange(ready, block, policy, now)
+    return block, Round(active, waiting, roots, spare, policy, now, preferred, release_gap(active, waiting, policy, now))
+
+
+def choose(active, waiting, policy, now):
+    live = {j["ticket"]: j for j in active + waiting}
+    reasons = {}
+    ready = _candidates(live, waiting, active, policy, reasons)
+    block, state = _arrange(ready, active, waiting, policy, now)
     earlier = []
     for job in ready:
-        reason = None if job["parent"] else _reason(job, roots, spare, policy["budget"], earlier)
+        reason = _wait(job, state, earlier)
         if not reason:
-            return Decision(job["ticket"], reasons, [])
+            rest = [j for j in ready if j is not job]
+            return Decision(job["ticket"], reasons, [], blocks.granted(block, policy, job, active, rest, now))
         reasons[job["ticket"]] = reason
         if reason[1] or fits(cost(job), policy["budget"]):
             earlier.append(job)
     requester = earlier and earlier[0].get("preempts")
     hold = policy.get("paused") or policy.get("human_active")
-    return Decision(None, reasons, _victims(roots, live) if requester or hold else [])
+    return Decision(None, reasons, _victims(state.roots, live) if requester or hold else [], block)
 
 
 def plan(active, waiting, policy, now):
-    """Fill all slots one admission at a time, keeping input records unmodified."""
-    active, remaining = list(active), list(waiting)
-    chosen = []
+    """Fill all slots one admission at a time, keeping input records unmodified.
+
+    Light work starts first and at once. It holds nothing, so the rest of admission never sees it:
+    no reservation, block, release gap or exclusive start waits for it."""
+    chosen = [j["ticket"] for j in waiting if unreserved(j)]
+    active = [j for j in active if not unreserved(j)]
+    remaining = [j for j in waiting if not unreserved(j)]
     while True:
         decision = choose(active, remaining, policy, now)
         if decision.ticket is None:
             return chosen, decision
+        policy = dict(policy, block=decision.block)
         row = next(j for j in remaining if j["ticket"] == decision.ticket)
         remaining.remove(row)
-        active.append(dict(row, state="running"))
+        active.append(_started(row, now))
         chosen.append(decision.ticket)
+
+
+def simulate(active, waiting, policy, now, finish, until_quiet=False):
+    """Replay admission on a copy. `finish(job, now)` gives a release time, or None while unknown.
+    With `until_quiet` the replay stops once no exclusive job waits."""
+    active, pending = list(active), {j["ticket"]: j for j in waiting}
+    times = {j["ticket"]: (j["since"], finish(j, now)) for j in active}
+    while pending and not (until_quiet and not any(j["exclusive"] for j in pending.values())):
+        grants, decision = plan(active, list(pending.values()), policy, now)
+        policy = dict(policy, block=decision.block)
+        for ticket in grants:
+            job = pending.pop(ticket)
+            times[ticket] = (now, finish(job, now))
+            active.append(_started(job, now))
+        events = [times[j["ticket"]][1] for j in active] + blocks.boundary(decision.block, policy, now)
+        now = min(filter(None, events), default=None)
+        if now is None:
+            break
+        active = [j for j in active if times[j["ticket"]][1] != now]
+    return times

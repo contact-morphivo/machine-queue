@@ -46,6 +46,8 @@ class Storage(TestCase):
     def test_settings_generations_and_backups(self):
         store = self.store
         self.assertEqual(store.settings()["mode"], "priority")
+        self.assertEqual((store.settings()["blocks"], store.settings()["block"]),
+                         (dict(exclusive_minutes=15, shared_minutes=20), None))
         state = dict(store.settings(), mode="shortest")
         with store.tx():
             store.put_settings(state, "operator", "mode", 101, "priority")
@@ -53,6 +55,10 @@ class Storage(TestCase):
             store.put_lease(1, dict(generation=1, secret="hash"))
             store.attempt(1, 1, {"result": "spoiled"})
         self.assertEqual(store.settings(), state)
+        with store.tx():
+            store.put_block(dict(phase="exclusive", since=101), 102)
+        self.assertEqual(store.settings(), dict(state, block=dict(phase="exclusive", since=101)))
+        self.assertEqual(store.events(0)[-1]["kind"], "block")
         self.assertEqual(store.lease(1)["generation"], 1)
         self.assertEqual(store.attempts(1), [{"result": "spoiled"}])
         dest = self.home / "backup.sqlite3"

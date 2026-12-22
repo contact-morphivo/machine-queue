@@ -120,7 +120,9 @@ budget. Do not let an agent silently lower the user's reserve.
   capacity while preserving protected requests. Re-evaluate after each grant.
 
 All modes share the human override, nested borrowing, exclusivity and reservation
-rules. A host-supplied simulation produces the only forecast used for scheduling.
+rules. They also share release-gap backfill and machine-wide work blocks that alternate
+exclusive and shared work when both wait, with lengths set per machine
+([details](SERVICE.md#release-gaps-and-work-blocks)). A host-supplied simulation produces the only forecast used for scheduling.
 Keep queue wait outside runtime. A changed estimate replaces the expected **total**
 runtime, including the part already spent running. It never grants permission to run.
 Show an unknown finish when an estimate is missing or exceeded.
@@ -270,9 +272,10 @@ compatible supervisor before stopping the old daemon.
 
 One deterministic admission function consumes requests, measured availability, policy
 and an injected clock. Apply the host's current ranking mode and use queue sequence
-to break ties. Preserve earlier reservations during backfill. Synchronous descendants
+to break ties. Preserve earlier reservations during backfill. A start inside the release gap of a
+waiting exclusive job must not move any planned exclusive start. Synchronous descendants
 must be able to finish their parent's reservation. Forecasts run the **same function**
-on a copy with simulated completion and aging events. Return estimated start and finish,
+on a copy with simulated completion, aging and work block boundary events. Return estimated start and finish,
 parallel groups, assumptions, reason and sample sequence. If a duration is unknown, show
 what starts after that ticket without assigning it a false finish. Report actual blocking
 edges separately from projected order. Recompute on priority, capacity and policy changes.

@@ -10,12 +10,13 @@ import sys
 import time
 import uuid
 
-from . import EXIT_FAILURE, MODES, POLL_SECONDS, Fault, check, digest
+from . import EXIT_FAILURE, MODES, Fault, check, digest
 from .attach import attach
-from .client import call, copy_page, exit_status
+from .client import Watch, call, copy_page, exit_status
 from .config import initialize
 from .httpd import serve
-from .job_text import DESCRIPTION_HELP, NAME_HELP
+from .job_text import DESCRIPTION_HELP, NAME_HELP, REASON_HELP
+from .light import LIGHT_SECONDS
 from .policy import OWNER_FIELDS
 from .runner import command, supervise
 from .uncertainty import HELP
@@ -26,7 +27,7 @@ SWITCHES = {"pause": ("paused", True), "resume": ("paused", False),
             "drain": ("draining", True), "accept": ("draining", False)}
 COMMON = ("type", "project", "profile", "size", "cores", "mem_gb", "gpu_slots", "exclusive")
 SUBMIT = ("recipe", "description", "priority", "estimate", "uncertainty", "dispatch", "estimate_source",
-          "interactive", "window", "manual", *OWNER_FIELDS)
+          "interactive", "window", "manual", "light", "exclusive_reason", *OWNER_FIELDS)
 IDENTITY = ("name", "project", "dispatch", "local_exec", *OWNER_FIELDS)
 SUBCOMMANDS = ("cancel", "priority", "set-estimate", "progress", "answered")
 READ_ITEM = ("job", "wait", "logs", "attach")
@@ -51,6 +52,10 @@ def _submission(sub):
     run.add_argument("--description", help="Required for agents. " + DESCRIPTION_HELP)
     for option in ("key", "recipe", "dispatch", "review", "impact", "estimate-source", *OWNER_FIELDS):
         run.add_argument("--" + option)
+    run.add_argument("--exclusive-reason", metavar="TEXT", help="Request exclusive access. " + REASON_HELP)
+    run.add_argument("--light", action="store_true", default=None,
+                     help=f"Start at once at the lowest CPU priority without a reservation. For one short step "
+                          f"(up to {LIGHT_SECONDS} s). Longer work becomes ordinary work.")
     run.add_argument("--detach", action="store_true", help="Return the ticket immediately")
     run.add_argument("--interactive", action="store_true", default=None, help="Allocate a reconnectable console")
     run.add_argument("--window", action="store_true", default=None, help="Mark a visible application window")
@@ -86,7 +91,7 @@ def _edits(sub):
 
 
 def _settings(sub):
-    commands = {op: sub.add_parser(op) for op in (*SWITCHES, "mode", "headroom", "reminder", "uncertainty")}
+    commands = {op: sub.add_parser(op) for op in (*SWITCHES, "mode", "headroom", "blocks", "reminder", "uncertainty")}
     for p in commands.values():
         p.add_argument("--revision", type=int)
     commands["mode"].add_argument("mode", choices=MODES, nargs="?")
@@ -95,6 +100,8 @@ def _settings(sub):
     commands["uncertainty"].add_argument("minimum_seconds", type=int)
     commands["headroom"].add_argument("--cpu", required=True, metavar="PERCENT", type=int)
     commands["headroom"].add_argument("--ram", required=True, metavar="GB", type=int)
+    commands["blocks"].add_argument("--exclusive", required=True, metavar="MINUTES", type=int)
+    commands["blocks"].add_argument("--shared", required=True, metavar="MINUTES", type=int)
 
 
 def parser(env):
@@ -176,31 +183,40 @@ def bridge(send, source, out):
     return 0
 
 
-def _logs(send, endpoint, out, op, pause):
+def _logs(watch, endpoint, out, op):
+    # A one-off `logs` reads what is there. A follower waits for more at the daemon.
+    read = watch.send if op == "logs" else watch.read
     offset = 0
     while True:
-        page = copy_page(send, endpoint, offset, out.buffer)
+        page = copy_page(read, endpoint, offset, out.buffer)
         if page["data"]:
             offset = page["offset"]
+            watch.moved()
         elif op == "logs" or page["finished"]:
             return
         else:
-            pause(POLL_SECONDS)
+            watch.idle()
 
 
 def follow(send, ticket, out, op, pause=time.sleep):
     endpoint = f"/v1/jobs/{ticket}"
+    watch = Watch(send, pause)
     if op != "wait":
-        _logs(send, endpoint, out, op, pause)
+        _logs(watch, endpoint, out, op)
         if op != "run":
             return 0
+    version = 0
     while True:
-        row = send(endpoint)
+        row = watch.read(endpoint, version=version)
         if "outcome" in row:
             if op == "wait":
                 display(row, out)
             return exit_status(row)
-        pause(POLL_SECONDS)
+        if row["version"] == version:
+            watch.idle()
+        else:
+            watch.moved()
+        version = row["version"]
 
 
 def _edit(opts, send):
@@ -236,6 +252,8 @@ def _configure(opts, send):
         return send("/v1/uncertainty", dict(uncertainty_defaults=values, revision=revision))
     if opts.op == "headroom":
         key, value = "headroom", dict(cpu_percent=opts.cpu, ram_gb=opts.ram)
+    elif opts.op == "blocks":
+        key, value = "blocks", dict(exclusive_minutes=opts.exclusive, shared_minutes=opts.shared)
     elif opts.op == "mode":
         key, value = "mode", opts.mode
     else:
@@ -264,7 +282,10 @@ def _operate(opts, send):
 
 def dispatch(opts, send, out, err, env):
     if opts.op == "run":
-        ticket = send("/v1/jobs", submit_body(opts, env), **nesting(env))["ticket"]
+        job = send("/v1/jobs", submit_body(opts, env), **nesting(env))
+        ticket = job["ticket"]
+        if "light_declined" in job:
+            print("omq: not light:", job["light_declined"] + ". Queued as ordinary work.", file=err, flush=True)
         if opts.detach:
             print(ticket, file=out)
             return 0

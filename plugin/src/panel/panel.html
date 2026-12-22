@@ -114,6 +114,25 @@
         </div>
       </form>
     </details>
+    <details id="blocks" hidden>
+      <summary><b data-msg="blocks"></b> <span id="turns"></span></summary>
+      <form id="turnForm" class="pairEditor" novalidate>
+        <fieldset>
+          <label><span data-msg="exclusiveTurn"></span>
+            <input id="exclusiveTurn" type="text" inputmode="numeric" autocomplete="off">
+          </label>
+          <label><span data-msg="sharedTurn"></span>
+            <input id="sharedTurn" type="text" inputmode="numeric" autocomplete="off">
+          </label>
+        </fieldset>
+        <p id="turnHelp"></p>
+        <p id="turnAlert" role="alert" class="cycle"></p>
+        <div class="line actions">
+          <button type="button" id="turnCancel" data-msg="cancel"></button>
+          <button type="submit" id="turnSave" data-msg="save"></button>
+        </div>
+      </form>
+    </details>
     <div id="problems" role="alert"></div>
     <p id="emptyQueue" class="hint" hidden>
       <span data-msg="noneRunning"></span> · <span data-msg="noneWaiting"></span>
@@ -209,6 +228,7 @@
           <p class="jobDescription" hidden></p>
           <p class="priorityScore" hidden></p>
           <div class="line"><span class="kind"></span><span class="asset mode"></span></div>
+          <p class="accessNote" hidden></p>
           <p class="projectName"></p>
           <p class="humanImpact"></p>
           <div class="resources">

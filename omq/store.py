@@ -5,7 +5,7 @@ import sqlite3
 import threading
 
 from . import CONFLICT, EVENT_LIMIT, HISTORY_SIZE, NOT_FOUND, PRIVATE_FILE, REMINDER_MINUTES, canonical, check
-from . import uncertainty
+from . import blocks, uncertainty
 from .history import DAY, activity
 
 SCHEMA = """
@@ -99,10 +99,15 @@ class Store:
         with self.lock, closing(sqlite3.connect(path)) as copy:
             self.db.backup(copy)
 
+    def _settings(self):
+        return json.loads(self.db.execute("SELECT data FROM settings").fetchone()[0])
+
     def settings(self):
-        values = json.loads(self.db.execute("SELECT data FROM settings").fetchone()[0])
+        values = self._settings()
         values.setdefault("reminder_minutes", REMINDER_MINUTES)
         values.setdefault("uncertainty_defaults", uncertainty.DEFAULTS.copy())
+        values.setdefault("blocks", blocks.DEFAULTS.copy())
+        values.setdefault("block", None)
         return values
 
     def principal(self, verifier):
@@ -132,6 +137,13 @@ class Store:
         data[prefix + "_at"] = now
         self.db.execute("UPDATE settings SET data=?", (canonical(data),))
         self.event(None, now, actor, key, dict(old=previous, new=data[key]))
+
+    def put_block(self, block, now):
+        """Record the current work block. Daemon state never changes the settings revision."""
+        data = self._settings()
+        data["block"] = block
+        self.db.execute("UPDATE settings SET data=?", (canonical(data),))
+        self.event(None, now, "daemon", "block", dict(new=block))
 
     def event(self, ticket, now, actor, kind, detail):
         self.db.execute("INSERT INTO events(ticket,stamp,actor,kind,detail) VALUES(?,?,?,?,?)",

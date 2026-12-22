@@ -58,9 +58,10 @@ priority. The queue is paused for submission and resumes at 09:00.
 
 At 09:03 the small test frees two threads. The benchmark still needs the build
 to finish. If more two-thread tests arrive behind the benchmark, the scheduler
-protects its turn. Keeping capacity idle for a few minutes can be the right
-decision. Otherwise a constant stream of small tests could keep the GPU
-measurement waiting all morning.
+protects its turn. A test with a known estimate may still use the five minutes
+until the build ends, but only if it finishes, with its margin, before then.
+Keeping capacity idle for a few minutes can be the right decision. Otherwise a
+constant stream of small tests could keep the GPU measurement waiting all morning.
 
 The predicted finish is 09:14. Adding all three runtimes would give 09:17.
 At 09:10, suppose the benchmark has completed 20 of 100 cases. Two of its six
@@ -139,6 +140,9 @@ estimates. The hourly bars above it count the rest of the machine's work too.
 A question awaiting approval can sit in the queue without claiming resources.
 When an agent needs me to try a running application, it explicitly requests a
 manual test with `--manual`. The queue reserves the machine until the test ends.
+Any other request for the whole machine must say why, and the card shows the reason.
+A single short step can run as light work. It starts at once at the lowest CPU
+priority, reserves nothing and is still visible on the panel.
 An automated replay can display a window without sending me a notification.
 An agent going silent does not count as my approval.
 
@@ -222,7 +226,10 @@ and has waited 50 minutes. The second has priority 5 and has waited 45 minutes.
 **Balanced** gives both a score of 14, so the first ticket wins. **Strict priority**
 starts the second ticket first. The assigned priorities stay at 4 and 5.
 
-Shortest and Throughput protect waiting jobs after fifteen minutes. None of the
+Shortest and Throughput protect waiting jobs after fifteen minutes. When exclusive
+and shared jobs both wait, every mode alternates them in machine-wide work blocks:
+up to 15 minutes of exclusive work, then up to 20 minutes of shared work, adjustable
+per machine beside the CPU and RAM headroom. None of the
 modes removes a prerequisite or makes an impossible request fit. Synchronous
 children use their parent's allowance, so a build holding the last available
 slot can still invoke its own test. Siblings share that allowance. A mode change

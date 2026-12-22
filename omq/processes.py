@@ -13,6 +13,7 @@ import psutil
 from . import GIB, canonical
 
 WINDOWS_DETACHED = 0x00000208  # DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP
+NICENESS = 19
 PACKAGE_ROOT = Path(__file__).resolve().parent.parent
 
 
@@ -107,6 +108,18 @@ def monitor(config, owned):
     return dict(cpu=dict(logical=os.cpu_count() or 1, usage=psutil.cpu_percent()),
                 free_ram_gb=psutil.virtual_memory().available // GIB,
                 human_active=active, competing_pids=others)
+
+
+def background(windows=os.name == "nt", current=psutil.Process, system=os):
+    """The lowest CPU priority for this process and every program it starts: niceness 19,
+    the Idle class on Windows and, where the OS offers it, the macOS background band.
+    A refusal leaves the default priority and the command still runs."""
+    with suppress(psutil.Error, OSError):
+        current().nice(getattr(psutil, "IDLE_PRIORITY_CLASS", None) if windows else NICENESS)
+    band = getattr(system, "PRIO_DARWIN_PROCESS", None)
+    if band is not None:
+        with suppress(OSError):
+            system.setpriority(band, 0, system.PRIO_DARWIN_BG)
 
 
 def detached(windows=os.name == "nt"):

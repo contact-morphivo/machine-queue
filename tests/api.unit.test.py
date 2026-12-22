@@ -1,7 +1,8 @@
 from unittest import TestCase
+from unittest.mock import Mock
 from omq import digest
 from omq import CONFLICT, FORBIDDEN, NOT_FOUND, Fault
-from omq.api import Api, parse
+from omq.api import Api, Cursor, parse
 from omq.config import read
 from omq.runner import artifacts, files
 from support import actor, service, request
@@ -83,7 +84,7 @@ class ApiTest(TestCase):
         self.call("/v1/jobs", request("private", review=private, dispatch="ctx_private", estimate=60,
                                       description="Compare private data."))
         for i in range(2):
-            self.call("/v1/jobs", request(str(i), dispatch="ctx_private", exclusive=True, estimate=1000,
+            self.call("/v1/jobs", request(str(i), dispatch="ctx_private", exclusive_reason="Holds the whole machine.", estimate=1000,
                                           description="Check private results."))
         self.call("/v1/agents", dict(name="worker", local_exec=True, project="local"))
         token = self.token("worker")
@@ -160,12 +161,16 @@ class ApiTest(TestCase):
         with self.assertRaises(Fault):
             self.call("/api/mode", dict(mode="shortest", previous="priority", revision=1), self.panel)
         self.call("/api/headroom", dict(headroom=dict(cpu_percent=12, ram_gb=1), revision=2), self.panel)
+        self.call("/api/blocks", dict(blocks=dict(exclusive_minutes=5, shared_minutes=10),
+                                      previous=dict(exclusive_minutes=15, shared_minutes=20), revision=3), self.panel)
+        self.call("/v1/blocks", dict(blocks=dict(exclusive_minutes=6, shared_minutes=10), revision=4))
         self.call("/api/estimate", dict(ticket=1, estimate_seconds=11, previous=None, revision=1), self.panel)
         self.call("/api/priority", dict(ticket=1, priority=1, previous=0, revision=2), self.panel)
         self.assertEqual(self.store.get(1)["priority"], 1)
         self.assertEqual(self.store.get(1)["estimate_seconds"], 11)
         self.assertEqual(self.store.settings()["mode"], "throughput")
         self.assertEqual(self.store.settings()["headroom"]["ram_gb"], 1)
+        self.assertEqual(self.store.settings()["blocks"], dict(exclusive_minutes=6, shared_minutes=10))
 
     def test_supervisor_authentication_and_private_output(self):
         self.call("/v1/jobs", request())
@@ -189,3 +194,54 @@ class ApiTest(TestCase):
         self.assertEqual(self.store.get(1)["state"],"waiting")
         with self.assertRaises(Fault):
             self.call("/api/inventory",dict(active=[],ended=[],cancel=[1]),self.panel)
+
+    def test_a_held_read_waits_past_the_cursor_and_answers_like_an_immediate_read(self):
+        self.call("/v1/jobs", request())
+        hold = self.engine.waits.hold = Mock(return_value=True)
+        row = self.call("/v1/jobs/1")
+        self.assertEqual(self.call("/v1/jobs/1?version=0&wait=25"), row)
+        hold.assert_not_called()
+        self.assertEqual(self.call(f"/v1/jobs/1?wait=25&version={row['version']}"), row)
+        ready, seconds, probe = hold.call_args.args
+        self.assertEqual((seconds, probe), (25, None))
+        self.assertFalse(ready())
+        self.call("/v1/jobs/1/priority", {"priority": 1, "revision": row["version"]})
+        self.assertTrue(ready())
+        self.engine.step()
+        hold.return_value = False
+        self.assertEqual(self.call("/v1/jobs/1/logs?offset=0&wait=3"), dict(data="", offset=0, finished=False))
+        ready, seconds, probe = hold.call_args.args
+        self.assertEqual((seconds, probe(), ready()), (3, 0, False))
+        artifacts(self.engine.home).mkdir()
+        files(self.engine.home, 1, 1).write_bytes(b"abc")
+        self.assertEqual((probe(), ready()), (3, True))
+        self.assertEqual(self.call("/v1/jobs/1/logs?wait=3&offset=3")["offset"], 3)
+        with self.store.tx():
+            job = self.store.get(1)
+            job["logs_removed"] = True
+            self.store.refresh(job)
+        self.assertTrue(Cursor(self.engine, 1, True, 3).ready())
+        job.update(logs_removed=False, state="cancelled")
+        with self.store.tx():
+            self.store.refresh(job)
+        self.assertTrue(Cursor(self.engine, 1, True, 3).ready())
+        self.assertEqual(hold.call_count, 3)
+
+    def test_a_held_read_checks_access_first_and_identifies_its_principal_again(self):
+        self.call("/v1/agents", dict(name="worker", local_exec=True, project="local"))
+        worker = self.token("worker")
+        self.call("/v1/jobs", request(description="Check access.", estimate=10), worker)
+        self.call("/v1/jobs", request(key="owner"))
+        hold = self.engine.waits.hold = Mock(return_value=True)
+        for path, status in [("/v1/jobs/1?wait=26&version=1", 400), ("/v1/jobs/1?wait=x", 400),
+                             ("/v1/jobs/1?wait=1&version=1&x=2", 400), ("/v1/jobs/1/logs?wait=1&version=1", 400),
+                             ("/v1/jobs/1/priority?wait=1", NOT_FOUND), ("/v1/jobs/2?wait=1&version=1", FORBIDDEN)]:
+            with self.subTest(path=path), self.assertRaises(Fault) as refused:
+                self.call(path, token=worker)
+            self.assertEqual(refused.exception.status, status)
+        hold.assert_not_called()
+        hold.side_effect = lambda *args: bool(self.call("/v1/revoke", dict(name="worker")))
+        with self.assertRaises(Fault) as revoked:
+            self.call("/v1/jobs/1?wait=1&version=1", token=worker)
+        self.assertEqual(revoked.exception.status, FORBIDDEN)
+        hold.assert_called_once()

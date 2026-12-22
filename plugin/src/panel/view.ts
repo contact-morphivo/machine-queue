@@ -6,7 +6,7 @@ import { assignments } from '../assignments.ts'
 import { button, find, reconcile, reveal, write } from './dom.ts'
 import { graphPanel } from './graph.ts'
 import { disclosures } from './details.ts'
-import { renderAccess, renderHuman, upcomingStart } from './access.ts'
+import { accessNote, renderAccess, renderHuman, upcomingStart } from './access.ts'
 import { age, attempt, brief, category, explanation, help, problem, reservation } from './labels.ts'
 import { timeline, estimateCaption } from './timeline.ts'
 import { runtime } from './forecast.ts'
@@ -34,6 +34,9 @@ function resources(row: HTMLElement, job: Job) {
     node.parentElement!.title = t(kind === 'cpu' ? 'cpuHelp' : kind === 'ram' ? 'ramHelp' : 'gpuHelp')
   }
   renderAccess(find(row, '.mode'), job)
+  const note = find(row, '.accessNote')
+  write(note, accessNote(job))
+  note.hidden = !note.textContent
   const icon = find(row, '.compactMode')
   renderAccess(icon, job)
   icon.setAttribute('aria-label', find(icon, 'span').textContent!)

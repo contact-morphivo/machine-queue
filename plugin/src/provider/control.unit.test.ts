@@ -97,6 +97,8 @@ test('class names and prompts cannot declare a manual job', () => {
 })
 const headroom = { cpu_percent: 25, ram_gb: 12 }
 const keep: Control = { action: 'headroom', headroom, previous }
+const turns = { exclusive_minutes: 15, shared_minutes: 20 }
+const split: Control = { action: 'blocks', blocks: { exclusive_minutes: 5, shared_minutes: 30 }, previous: turns }
 const answer = { action: 'review', id: 'check-1', decision: 'approve' }
 test('a write requires fresh observations and valid optional details', () => {
   assert.equal(command(null, setTime), undefined)
@@ -187,14 +189,15 @@ test('the reminder interval is optional, bounded and compared with the current m
 
 test('typed conditional edits have one preflight and cannot send an arbitrary destination or path', async () => {
   const state = observed()
-  Object.assign(state.status, { headroom: previous, queue_cores: 20, ram_floor_gb: 8, reminder_minutes: 10 })
+  Object.assign(state.status, { headroom: previous, queue_cores: 20, ram_floor_gb: 8, reminder_minutes: 10, blocks: turns })
   const writes: unknown[] = []
   const queue = new HttpQueue('fixture.test', 9000, undefined, async (url, opts) => {
     if (!opts?.body) return Response.json(state)
     writes.push([new URL(String(url)).pathname, JSON.parse(String(opts.body))])
     return new Response(null, { status: 204 })
   })
-  for (const edit of [switchMode, setTime, remind, { ...keep, headroom: { ...headroom, command: 'ignored' } }]) {
+  for (const edit of [switchMode, setTime, remind, { ...keep, headroom: { ...headroom, command: 'ignored' } },
+    { ...split, blocks: { ...split.blocks, command: 'ignored' } }]) {
     assert.ok((await queue.control(Object.assign({ command: 'ignored' }, edit), signal)).ok)
   }
   assert.ok((await queue.priority(change, signal)).ok)
@@ -203,6 +206,7 @@ test('typed conditional edits have one preflight and cannot send an arbitrary de
     ['/api/estimate', { ticket: 13, estimate_seconds: 120, previous: null }],
     ['/api/reminder', { reminder_minutes: 7, previous: 10 }],
     ['/api/headroom', { headroom, previous }],
+    ['/api/blocks', { blocks: { exclusive_minutes: 5, shared_minutes: 30 }, previous: turns }],
     ['/api/priority', { ticket: 14, priority: 8, previous: -3 }]
   ])
   for (const edit of [{}, { ...switchMode, action: '../other' }, { ...switchMode, previous: 'throughput' },
@@ -212,7 +216,7 @@ test('typed conditional edits have one preflight and cannot send an arbitrary de
   }
   delete state.status.mode
   assert.equal((await queue.control(switchMode, signal)).ok, false)
-  assert.equal(writes.length, 5)
+  assert.equal(writes.length, 6)
 })
 
 test('only a current pair of whole CPU and memory allowances can change a host budget', () => {
@@ -229,6 +233,24 @@ test('only a current pair of whole CPU and memory allowances can change a host b
   }
   for (const invalid of [{ queue_cores: -1 }, { ram_floor_gb: 1.5 }]) {
     assert.throws(() => snapshot({ ...state, status: { ...state.status, ...invalid } }))
+  }
+})
+
+test('only the current pair of whole block minutes can change, and the reported block must be well formed', () => {
+  const state = observed()
+  assert.equal(command(state, split), undefined)
+  Object.assign(state.status, { blocks: turns, blocks_author: 'panel', blocks_at: 100, block: { phase: 'shared', since: 90 } })
+  assert.ok(snapshot(state))
+  assert.deepEqual(command(state, split), { blocks: { exclusive_minutes: 5, shared_minutes: 30 }, previous: turns })
+  for (const invalid of [null, { ...turns, shared_minutes: 0 }, { ...turns, exclusive_minutes: 1441 }]) {
+    assert.equal(command(state, { ...split, blocks: invalid } as Control), undefined)
+    assert.throws(() => snapshot({ ...state, status: { ...state.status, blocks: invalid } } as typeof state))
+  }
+  for (const old of [null, { ...turns, shared_minutes: 21 }]) {
+    assert.equal(command(state, { ...split, previous: old } as Control), undefined)
+  }
+  for (const invalid of [{ blocks_author: '' }, { blocks_at: -1 }, { block: { phase: 'idle', since: 90 } }]) {
+    assert.throws(() => snapshot({ ...state, status: { ...state.status, ...invalid } } as typeof state))
   }
 })
 

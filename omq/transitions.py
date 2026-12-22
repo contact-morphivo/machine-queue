@@ -20,7 +20,7 @@ def reserve(store, job, now, home, machine):
     store.attempt(ticket, job["attempt"], prior(job))
     return dict(home=str(home), ticket=ticket, generation=job["attempt"], project=job["project_id"],
                 machine=machine, principal=job["actor"], interactive=job.get("interactive", False),
-                token=token, payload=store.payload(ticket))
+                light=job.get("light", False), token=token, payload=store.payload(ticket))
 
 
 def prior(job):

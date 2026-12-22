@@ -11,6 +11,9 @@ export function supportsMode(status: Snapshot['status'], mode: Mode) {
   return modes.includes(mode) && (status.scheduling_modes?.includes(mode) ?? mode !== 'strict')
 }
 export type Headroom = { cpu_percent: number; ram_gb: number }
+/** The longest exclusive and shared turns while both kinds of work wait, in minutes. */
+export type Blocks = { exclusive_minutes: number; shared_minutes: number }
+export type Block = { phase: 'exclusive' | 'shared'; since: number }
 export type Margin = { percent: number; minimum_seconds: number }
 type Interval = {
   uncertainty?: string | null
@@ -18,8 +21,17 @@ type Interval = {
   estimate_min_seconds?: number | null
   estimate_max_seconds?: number | null
 }
+// Light work and explicit exclusivity. Remote lists can hold more than ticket numbers, so views filter them.
+export type AccessNotes = {
+  exclusive_reason?: string
+  light?: boolean
+  light_converted?: boolean
+  light_declined?: string
+  overlapped?: unknown[]
+  light_overlap?: unknown[]
+}
 export type Review = { id: string; ticket?: number; dispatchId?: string; question: string; requester: string; impact: string }
-export type Entry = Interval & {
+export type Entry = Interval & AccessNotes & {
   initial_uncertainty_seconds?: number | null
   within_initial_estimate?: boolean | null
   within_estimate?: boolean | null
@@ -37,6 +49,7 @@ export type Control = Stamp & (
   | { action: 'reminder'; reminder_minutes: number; previous: number }
   | { action: 'uncertainty'; uncertainty_defaults: Margin; previous: Margin }
   | { action: 'headroom'; headroom: Headroom; previous: Headroom }
+  | { action: 'blocks'; blocks: Blocks; previous: Blocks }
   | { action: 'mode'; mode: Mode; previous: Mode }
   | { action: 'estimate'; ticket: number; pid: number; estimate_seconds: number | null; previous: number | null
       uncertainty?: string | null; previous_uncertainty?: string | null })
@@ -54,7 +67,7 @@ export type Report = {
   progress?: Progress
 }
 
-export type Job = Interval & {
+export type Job = Interval & AccessNotes & {
   state?: 'waiting' | 'granted' | 'running' | 'fencing' | 'uncertain'
   version?: number
   display_name?: string
@@ -145,6 +158,10 @@ export type Snapshot = {
     headroom?: Headroom
     headroom_author?: string | null
     headroom_at?: number | null
+    blocks?: Blocks
+    blocks_author?: string | null
+    blocks_at?: number | null
+    block?: Block | null
     reminder_minutes?: number
     reminder_author?: string | null
     reminder_at?: number | null
@@ -315,6 +332,18 @@ export function validHeadroom(h?: Headroom): h is Headroom {
 
 export function sameHeadroom(a: Headroom, b: Headroom) {
   return a.cpu_percent === b.cpu_percent && a.ram_gb === b.ram_gb
+}
+
+export function validBlocks(b?: Blocks): b is Blocks {
+  return !!b && validIntervalMinutes(b.exclusive_minutes) && validIntervalMinutes(b.shared_minutes)
+}
+
+export function sameBlocks(a: Blocks, b: Blocks) {
+  return a.exclusive_minutes === b.exclusive_minutes && a.shared_minutes === b.shared_minutes
+}
+
+export function validBlock(b?: Block | null) {
+  return b == null || ['exclusive', 'shared'].includes(b.phase) && Number.isSafeInteger(b.since) && b.since > 0
 }
 
 export function stamp(snapshot: Snapshot | null, job?: Job): Stamp {

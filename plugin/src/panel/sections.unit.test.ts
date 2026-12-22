@@ -19,6 +19,10 @@ test('each outcome shows the original interval and the actual final attempt', ct
   result.within_initial_estimate = false
   render(m, [m])
   assert.match(get('#past').textContent!, /poza przedziałem/)
+  assert.doesNotMatch(get('#past').textContent!, /wyłączność/)
+  m.snapshot!.history = [{ ...result, exclusive_reason: 'Profiles every core.', light_overlap: [2] }]
+  render(m, [m])
+  assert.match(get('#past').textContent!, /Na wyłączność, bo: Profiles every core\. · Obok działała lekka praca: #2/)
 })
 
 test('history stays machine-specific while the review list can navigate across hosts without sending decisions', ctx => {
