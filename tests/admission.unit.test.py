@@ -106,6 +106,26 @@ class Scheduler(TestCase):
         self.assertEqual(plan([], waiting, policy(), 100)[0], [2, 3, 4])
         self.assertEqual(len(waiting), 3)
 
+    def test_a_waiter_that_cannot_start_never_holds_the_rest_whatever_the_reason(self):
+        # One scheduler decides for every waiter with one size of the machine, so no waiter can be first for the
+        # others and refused for itself. Each kind of refusal below lets a lower waiter start.
+        low = job(2, cores=1, priority=5)
+        held = {
+            "larger than the machine after headroom": job(1, cores=7, priority=80),
+            "waiting for a human response": job(1, priority=80, review={"state": "pending"}),
+            "waiting for an unfinished prerequisite": job(1, priority=80, depends=[9]),
+        }
+        prerequisite = job(9, state="running", cores=1, since=NOW, estimate_seconds=None)
+        limits = budget(dict(capacity=CAP), dict(mode="priority", headroom=dict(cpu_percent=20, ram_gb=0)), {})
+        for case, high in held.items():
+            with self.subTest(case):
+                decision = choose([prerequisite], [high, low], limits, NOW)
+                self.assertEqual(decision.ticket, 2)
+                self.assertIn(1, decision.reasons)
+        # A refusal the low waiter shares keeps the high one first: no thread is free for either.
+        full = budget(dict(capacity=CAP), dict(mode="priority", headroom=dict(cpu_percent=100, ram_gb=0)), {})
+        self.assertIsNone(choose([], [job(1, cores=1, priority=80), low], full, NOW).ticket)
+
     def test_multiple_backfills_cannot_collectively_break_a_reservation(self):
         wait = [job(2, cores=6), job(3, cores=2), job(4, cores=1)]
         self.assertEqual(plan([job(1, cores=4)], wait, policy(), 100)[0], [3])
