@@ -275,14 +275,24 @@ export function disconnected(machine: Machine) {
   return !connected(machine) && (machine.failures ?? poll.alertAfter) >= poll.alertAfter
 }
 
+/** The id of this computer's own queue. */
+export const localMachine = 'local'
+
+/** Local wall-clock HH:MM of a sample time in seconds. */
+export function clockTime(seconds: number) {
+  const at = new Date(seconds * second)
+  return [at.getHours(), at.getMinutes()].map(n => String(n).padStart(2, '0')).join(':')
+}
+
 // Only the view may reuse the last observation. Never hand a cached route to a write.
 export function retain(previous: Machine[], next: Machine[]) {
   return next.map(machine => {
     if (connected(machine)) return machine
     const saved = previous.find(row => row.id === machine.id)
     const failures = machine.failures ?? Math.min(poll.alertAfter, (saved?.failures ?? 0) + 1)
-    const data = !machine.snapshot && saved?.snapshot ? saved : machine
-    return { ...data, failures, error: machine.error || t('unavailable') }
+    const error = machine.error || t('unavailable')
+    if (machine.snapshot || !saved?.snapshot) return { ...machine, failures, error }
+    return { ...saved, failures, error: t('lastState', error, clockTime(saved.snapshot.status.sampled_at)) }
   })
 }
 

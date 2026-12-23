@@ -56,8 +56,17 @@ export type Target = {
   windows: boolean
 }
 
-export function machineName(platform: string, fallback: string) {
-  return platform === 'win32' ? 'Windows' : platform === 'darwin' ? 'Mac' : fallback
+/** One name per machine on every computer: "Mac" for macOS, otherwise the name Orca reports for the host. */
+export function machineName(platform: string, reported?: string) {
+  if (platform === 'darwin') return 'Mac'
+  return reported?.trim() || (platform === 'win32' ? 'Windows' : t('fallback'))
+}
+
+/** This computer's own name, from the same Orca source as every peer's. An answer about another
+ * platform cannot describe this host and leaves the platform's default. */
+export async function ownName(run: Cli, signal: AbortSignal, platform = process.platform) {
+  const host = await run<{ platform: string; machineName: string }>(['host', 'name'], signal).catch(() => null)
+  return machineName(platform, host?.platform === platform ? host.machineName : undefined)
 }
 
 function addressOf(env: Environment) {
@@ -69,7 +78,7 @@ function addressOf(env: Environment) {
   return url.hostname
 }
 
-export async function discover(run: Cli, signal: AbortSignal): Promise<Target[]> {
+export async function discover(run: Cli, signal: AbortSignal, own = machineName(process.platform)): Promise<Target[]> {
   // environment list contains paired runtimes, not every saved (possibly disconnected) SSH alias.
   const { environments } = await run<{ environments: Environment[] }>(['environment', 'list'], signal)
   const peers = await Promise.all(environments.map(async env => {
@@ -79,14 +88,15 @@ export async function discover(run: Cli, signal: AbortSignal): Promise<Target[]>
       run<{ plugins: { pluginKey: string; isDev: boolean; status: string }[] }>(
         ['plugin', 'list', ...where], signal).catch(() => null)
     ])
-    const bridge = plugins?.plugins.some(p => p.pluginKey === key && p.isDev &&
-      (p.status === 'running' || p.status === 'idle'))
+    // An unanswered plugin list leaves the bridge unknown: a busy host is not a host without a queue.
+    const bridge = plugins ? plugins.plugins.some(p => p.pluginKey === key && p.isDev &&
+      (p.status === 'running' || p.status === 'idle')) : undefined
     const name = host ? machineName(host.platform, host.machineName) : env.name
     return { id: env.id, name, label: env.name, windows: host?.platform === 'win32',
       address: host && !bridge ? addressOf(env) : undefined, bridge }
   }))
   return peers.map(peer => peers.some(other => other !== peer && other.name === peer.name) ||
-    peer.name === machineName(process.platform, t('fallback')) ? { ...peer, name: peer.label } : peer)
+    peer.name === own ? { ...peer, name: peer.label } : peer)
 }
 
 type Worktree = {

@@ -1,6 +1,7 @@
 import { strict as assert } from 'node:assert'
 import { test } from 'node:test'
-import { connected, disconnected, retain, sameWaitingJob, sameHeadroom, validHeadroom, validPriority } from './protocol.ts'
+import { t } from './messages.ts'
+import { clockTime, connected, disconnected, retain, sameWaitingJob, sameHeadroom, validHeadroom, validPriority } from './protocol.ts'
 import { sameBlocks, validBlock, validBlocks } from './protocol.ts'
 import { change, machine, sample } from './queue.fixture.ts'
 import { manualTarget, splitProblems, visibleProblems, validIntervalMinutes } from './protocol.ts'
@@ -108,6 +109,7 @@ test('three consecutive errors on the same host raise an alert, a single success
   for (const n of [1, 2, 3]) {
     const next = retain(state, [failed, local])
     assert.equal(next[0].snapshot, peer.snapshot)
+    assert.equal(next[0].error, t('lastState', 'HTTP 403', clockTime(peer.snapshot!.status.sampled_at)))
     assert.equal(connected(next[0]), false)
     assert.equal(disconnected(next[0]), n === 3)
     assert.equal(connected(next[1]), true)
@@ -199,4 +201,9 @@ test('a lost worker is advisory and does not imply a failed command', () => {
   const orphan = {type:'orphan',tickets:[9]}
   assert.deepEqual(splitProblems([orphan]).warnings,[orphan])
   assert.equal(splitProblems([orphan]).errors.length,0)
+})
+
+test('a clock time is the local hour and minute of a sample', () => {
+  const at = new Date(2026, 11, 23, 7, 5).getTime() / 1000
+  assert.equal(clockTime(at), '07:05')
 })

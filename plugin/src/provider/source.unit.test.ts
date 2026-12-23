@@ -274,3 +274,53 @@ test('a runtime named after an inherited object key is not taken for a configure
   assert.equal(peer.snapshot, null)
   assert.ok(!urls.some(url => url.includes('/api/peer/')))
 })
+
+// Two Windows runtimes share the platform name. Only the one at the configured peer's address may
+// show the relay's data; a runtime without a queue service says so and shows nothing else.
+function windowsPair(other: { address: string }, bridged = true): Cli {
+  const base = fakeCli({ bridge: bridged })
+  const peerEnv = { id: 'peer', name: 'big', preferredEndpointId: 'ws', endpoints: [{ id: 'ws', kind: 'websocket', endpoint: 'ws://peer.test:6768' }] }
+  const otherEnv = { id: 'other', name: 'Other', preferredEndpointId: 'ws', endpoints: [{ id: 'ws', kind: 'websocket', endpoint: `ws://${other.address}:6768` }] }
+  return (async (args: string[]) => {
+    const command = args.slice(0, 2).join(' ')
+    const where = args[args.indexOf('--environment') + 1]
+    if (command === 'environment list') return { environments: bridged ? [peerEnv, otherEnv] : [otherEnv] }
+    if (command === 'plugin list' && where === 'other') return { plugins: [] }
+    return base(args)
+  }) as Cli
+}
+
+test('a second Windows runtime without a queue never shows the configured peer and this computer stays listed', async t => {
+  const { config } = project(t)
+  const urls: string[] = []
+  const queues = new MachineQueues(config, assert.fail, { cpu: async s => s, run: windowsPair({ address: '192.0.2.9' }),
+    request: async url => { urls.push(String(url)); return Response.json(sample()) } })
+  t.after(() => queues.close())
+  const rows = await queues.read(false)
+  const byId = Object.fromEntries(rows.map(row => [row.id, row]))
+  assert.deepEqual(rows.map(row => row.id).sort(), ['local', 'other', 'peer'])
+  assert.ok(byId.peer.snapshot, byId.peer.error)
+  assert.equal(byId.other.snapshot, null)
+  assert.equal(byId.other.error, 'Brak kolejki na tej maszynie.')
+  assert.ok(byId.local.snapshot, byId.local.error)
+  assert.notEqual(byId.peer.name, byId.other.name)
+  assert.ok(!urls.some(url => url.includes('/api/peer/')))
+})
+
+test('the only paired runtime is relayed only at the configured address, never because it is alone or shares a name', async t => {
+  const { config } = project(t)
+  const urls: string[] = []
+  const elsewhere = new MachineQueues(config, assert.fail, { cpu: async s => s, run: windowsPair({ address: '192.0.2.9' }, false),
+    request: async url => { urls.push(String(url)); return Response.json(sample()) } })
+  t.after(() => elsewhere.close())
+  const [alone] = await elsewhere.read(false)
+  assert.equal(alone.id, 'other')
+  assert.equal(alone.snapshot, null)
+  assert.ok(!urls.some(url => url.includes('/api/peer/')))
+  const configured = new MachineQueues(config, assert.fail, { cpu: async s => s, run: windowsPair({ address: '192.0.2.1' }, false),
+    request: async url => { urls.push(String(url)); return Response.json(sample()) } })
+  t.after(() => configured.close())
+  const [peer] = await configured.read(false)
+  assert.ok(peer.snapshot, peer.error)
+  assert.ok(urls.includes(`http://127.0.0.1:${port}/api/peer/snapshot`))
+})

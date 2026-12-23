@@ -96,6 +96,8 @@ test('two servers must both support strict priority before a bulk edit can reach
   Object.assign(peer.state.jobs.waiting[0], { priority: 4, priority_bonus: 10, effective_priority: 14 })
   const refresh = panel(doc, () => orca.read(), orca.priority, orca.progress, orca.focus, 'en', orca.control)
   await refresh()
+  // This computer opens first. Look at the peer's queue.
+  click('#machines button')
   assert.match(get('#waiting .ticket').title, /4 \+ 10 for waiting = 14/)
   const select = find<HTMLSelectElement>(doc, '#mode')
   const strict = () => find<HTMLOptionElement>(doc, '#mode option[value="strict"]')
@@ -129,6 +131,7 @@ test('a ticketed review on one host never marks an equal ticket on another or su
   pending.human_prompt = { en: 'Check the totals' }
   const open = panel(doc, () => orca.read(), orca.priority, orca.progress, orca.focus, 'en', orca.control)
   await open()
+  click('#machines button')
   const icon = () => get('#waiting .humanFlag use').getAttribute('href')
   assert.equal(icon(), '#plannedPerson')
   assert.equal(get('#showReviews').dataset.problems, undefined)
@@ -158,12 +161,13 @@ test('a ticketed review on one host never marks an equal ticket on another or su
 })
 
 test('one preference applies the same reminder interval to both queues without duplicate writes', { timeout: 5000 }, async ctx => {
-  const { local, peer, orca, doc, get } = await twoServers(ctx)
+  const { local, peer, orca, doc, get, click } = await twoServers(ctx)
   for (const host of [local, peer]) Object.assign(host.state.status, { mode: 'priority', reminder_minutes: 10 })
   Object.assign(peer.state.jobs.running[0], { attempt_since: 1430, estimate_seconds: 50, timing_alert: 'overdue', overdue_seconds: 20 })
   const update = panel(doc, () => orca.read(), orca.priority, orca.progress, orca.focus, 'en', orca.control)
   panelPreferences(doc, orca.api.settings, update.managed, () => {}, update.machines)
   await update()
+  click('#machines button')
   assert.match(get('#running .runtimeAlert').textContent!, /0:20 over/)
   await get('#customize').onclick!.call(get('#customize'), new doc.defaultView!.PointerEvent('click'))
   const input = find<HTMLInputElement>(doc, '#preferences #reminderMinutes')
@@ -216,6 +220,7 @@ test('one host edit, bulk mode, a worker link without a decision and separate hi
       await Promise.resolve()
     }
     await update()
+    click('#machines button')
     assert.equal((await orca.suggest({ project_id: 'p', class: 'test', machine: 'peer' }))?.seconds, 20)
     click('#waiting .disclosure')
     click('#waiting .editEstimate')
@@ -261,6 +266,7 @@ test('two servers with identical ticket numbers, one confirmed change, outage, r
     return rows
   }, orca.priority, orca.progress)
   await update()
+  click('#machines button')
   assert.equal(get('#graph button:last-child use').getAttribute('href'), '#lock')
   click('#waiting .ticket')
   assert.ok(!get('#waiting .jobBody').hidden)
@@ -323,6 +329,7 @@ test('a paired CPU sample reaches the desktop alongside a different local readin
   ctx.after(() => queues.close())
   const update = panel(doc, refresh => queues.read(refresh), () => assert.fail(), () => assert.fail())
   await update()
+  click('#machines button')
   assert.equal(get('#machines button .tabCpu').textContent, '65,4%')
   assert.equal(get('#machines button:last-child .tabCpu').textContent, '12%')
   assert.match(get('#cpuUsage').textContent!, /65,4%/)
@@ -370,6 +377,7 @@ test('a paired job can open only its native desktop ID and never clicks a row in
       return operation
     })
   await manual()
+  click('#machines button')
   click('#waiting .ticket')
   assert.ok(!get('#waiting .label').classList.contains('linked'))
   assert.match(get('#waiting .owner').textContent!, /Rain timing/)
@@ -391,6 +399,7 @@ test('a paired job can open only its native desktop ID and never clicks a row in
     return operation
   })
   await update()
+  click('#machines button')
   assert.equal(get('#waiting .label').textContent, 'Scene test')
   assert.match(get('#waiting .owner').textContent!, /Rain timing/)
   assert.deepEqual([...doc.querySelectorAll('#workers .backlink')].map(button => button.textContent), ['#13', '#14'])

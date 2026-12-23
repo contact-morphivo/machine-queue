@@ -6,7 +6,7 @@ from pathlib import Path
 import sys
 import unittest
 
-sys.path[:0] = [str(Path.cwd()), str(Path("tests").resolve())]
+sys.path[:0] = [str(Path.cwd()), str(Path("tests").resolve()), str(Path("tools").resolve())]
 
 
 def run(files):

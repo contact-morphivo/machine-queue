@@ -5,12 +5,12 @@ import { command } from './control.ts'
 import type { Update } from '../protocol.ts'
 import { HttpQueue, ReadError, invalid, snapshot, stale, validChange, type Dashboard } from './http.ts'
 import { t } from '../messages.ts'
-import { cli, discover, inventory, linkJobs, machineName, remote, type Cli, type Inventory, type Target } from '../orca.ts'
-import { sameWaitingJob, stamp, type Change, type Machine, type Priority, type QueueSource, type Result, type Snapshot } from '../protocol.ts'
+import { cli, discover, inventory, linkJobs, machineName, ownName, remote, type Cli, type Inventory, type Target } from '../orca.ts'
+import { localMachine, sameWaitingJob, stamp, type Change, type Machine, type Priority, type QueueSource, type Result, type Snapshot } from '../protocol.ts'
 import { LocalService, panelRequest, settings, type Config, type Settings, type Overrides } from './service.ts'
 
 const local: Target = {
-  id: 'local', name: machineName(process.platform, t('fallback')), get label() { return t('local') },
+  id: localMachine, name: machineName(process.platform), get label() { return t('local') },
   windows: process.platform === 'win32'
 }
 
@@ -85,7 +85,11 @@ export class MachineQueues implements QueueSource {
 
   private async scan() {
     const { signal } = this.shutdown
-    const peers = await discover(this.run, signal).catch(() => null)
+    local.name = await ownName(this.run, signal)
+    const found = await discover(this.run, signal, local.name).catch(() => null)
+    // A peer whose plugin list went unanswered keeps the bridge it had in the last scan.
+    const peers = found?.map(peer => peer.bridge !== undefined ? peer
+      : { ...peer, bridge: this.targets.find(row => row.id === peer.id)?.bridge })
     // Keep known peers on a transient CLI failure, so an address never changes under a draft.
     if (peers || !this.targets.length) {
       this.targets = [...(peers ?? []), local]
@@ -159,19 +163,26 @@ export class MachineQueues implements QueueSource {
     // The peer service admits only mutual TLS with a key this worker never holds.
     // Names and addresses are spoofable, so never talk to the peer directly: the local service
     // relays reads and edits to its one configured peer and proves the key for us.
-    if (!this.relayed(target, machines)) throw new ReadError(t('noHost'))
+    // Only a host that answered without the bridge has no queue. One that did not answer is busy.
+    if (!this.relayed(target, machines)) throw new ReadError(t(target.bridge === undefined ? 'noPeer' : 'noQueue'))
     return this.localQueue(port, '/api/peer/')
   }
 
-  // The relay reaches only the service's one configured peer. Orca may name that runtime
-  // differently from the project (a host name instead of "Mac"), so accept another name only
-  // when both sides leave no doubt: one configured peer and one paired runtime without the bridge.
+  // The relay reaches only the service's one configured peer, so a card may show its data only when
+  // that runtime is the peer. Orca's endpoint address identifies it. A name derived from the operating
+  // system identifies nothing: two Windows runtimes share it. Only when Orca gives no address may the
+  // single paired runtime stand for the single configured peer.
   private relayed(target: Target, machines: Settings['machines']) {
-    if (target.name === local.name) return false
-    if (Object.hasOwn(machines, target.name)) return true
-    const peers = Object.keys(machines).filter(name => name !== local.name)
-    const direct = this.targets.filter(row => row.id !== local.id && !row.bridge)
-    return peers.length === 1 && direct.length === 1 && direct[0].id === target.id
+    const peers = Object.entries(machines).filter(([name]) => name !== local.name)
+    if (target.id === local.id || peers.length !== 1) return false
+    const [[name, server]] = peers
+    if (target.address) {
+      const variable = this.config.hostVariables?.[name]
+      const known = [server.host, server.fallback, variable && process.env[variable]]
+      return known.some(address => address?.toLowerCase() === target.address!.toLowerCase())
+    }
+    const paired = this.targets.filter(row => row.id !== local.id)
+    return paired.length === 1 && paired[0].id === target.id
   }
 
   async read(refresh: boolean) {

@@ -1,6 +1,6 @@
 import { strict as assert } from 'node:assert'
 import { test } from 'node:test'
-import { cli, discover, inventory, linkJobs, listWorktrees, machineName, openPanel, remote, type Cli } from './orca.ts'
+import { cli, discover, inventory, linkJobs, listWorktrees, machineName, openPanel, ownName, remote, type Cli } from './orca.ts'
 import { environment, fakeCli, job, sample, signal, stubProgram, worker } from './queue.fixture.ts'
 
 test('the CLI runner parses JSON, checks errors and does not expand shell tokens', async () => {
@@ -37,8 +37,38 @@ test('discovery picks the preferred endpoint, falls back to the Orca name and pr
   assert.equal(offline.address, undefined)
   assert.equal(offline.name, environment.name)
   assert.equal(machineName('linux', 'mine'), 'mine')
-  assert.equal(machineName('win32', 'mine'), 'Windows')
+  assert.equal(machineName('win32', 'mine'), 'mine')
+  assert.equal(machineName('win32', ' '), 'Windows')
   assert.equal(machineName('darwin', 'mine'), 'Mac')
+  assert.equal((await discover(fakeCli({ fail: 'plugin list' }), signal))[0].bridge, undefined)
+})
+
+// Each computer saved the others under its own labels. The names must not depend on that.
+test('three machines seen from each of the three computers carry the same three names', async () => {
+  const hosts: Record<string, { platform: string; machineName: string }> = {
+    laptop: { platform: 'darwin', machineName: 'Example laptop' },
+    desk: { platform: 'win32', machineName: 'Desk' },
+    mini: { platform: 'win32', machineName: 'Mini' }
+  }
+  const labels: Record<string, Record<string, string>> = {
+    laptop: { desk: '192.0.2.10', mini: 'Mini' }, desk: { laptop: 'MacOS', mini: 'small' }, mini: { laptop: 'notebook', desk: 'Desk PC' }
+  }
+  for (const side of Object.keys(hosts)) {
+    const run = (async (args: string[]) => {
+      const command = args.slice(0, 2).join(' ')
+      const where = args.includes('--environment') ? args[args.indexOf('--environment') + 1] : side
+      if (command === 'environment list') return { environments: Object.entries(labels[side]).map(([id, name]) =>
+        ({ id, name, endpoints: [{ id: 'ws', kind: 'websocket', endpoint: `ws://${id}.test:6768` }] })) }
+      if (command === 'host name') return hosts[where]
+      if (command === 'plugin list') return { plugins: [] }
+      throw new Error('Unexpected CLI command')
+    }) as Cli
+    const own = await ownName(run, signal, hosts[side].platform as NodeJS.Platform)
+    const names = [own, ...(await discover(run, signal, own)).map(peer => peer.name)].sort()
+    assert.deepEqual(names, ['Desk', 'Mac', 'Mini'], side)
+  }
+  assert.equal(await ownName(fakeCli({ fail: 'host name' }), signal, 'win32'), 'Windows')
+  assert.equal(await ownName((async () => hosts.laptop) as unknown as Cli, signal, 'win32'), 'Windows')
 })
 
 test('a remote tunnel through localhost is never a route to the local ticket', async () => {

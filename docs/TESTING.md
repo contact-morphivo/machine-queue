@@ -12,6 +12,12 @@ From the repository root, run `bash tools/setup.sh` once. The test selector acce
 `node tools/tests.mjs <level> [component]`. It fails on an empty selection. The
 [quality gates](QUALITY.md) collect coverage as part of the complete checks.
 
+Every suite gets a random `MACHINE_QUEUE_TEST_RUN` marker. Each process the suite
+starts inherits it. A detached `tools/reaper.py` holds a pipe to the selector. When
+the selector dies, for example at its time limit or on a kill, the reaper ends every
+marked process and its descendants. A suite whose processes outlive it fails, so a
+test must stop what it starts.
+
 ```sh
 node tools/tests.mjs unit
 node tools/tests.mjs unit runtime

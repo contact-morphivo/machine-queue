@@ -141,7 +141,7 @@ def _initialize(params):
     proposed = params.get("protocolVersion")
     version = proposed if proposed in VERSIONS else VERSIONS[0]
     return dict(protocolVersion=version, capabilities={"tools": {}},
-                serverInfo=dict(name="machine_queue", version="0.2.1"))
+                serverInfo=dict(name="machine_queue", version="0.2.2"))
 
 
 def rpc(api, key, body):

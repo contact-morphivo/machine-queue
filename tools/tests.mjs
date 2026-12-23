@@ -1,6 +1,8 @@
+import { spawn } from 'node:child_process'
+import { randomUUID } from 'node:crypto'
 import { mkdirSync, readdirSync } from 'node:fs'
 import { join } from 'node:path'
-import { component, execute, json, node, output, paths, prerequisites, python, save } from './shared.mjs'
+import { component, execute, json, marker, node, output, paths, prerequisites, python, save } from './shared.mjs'
 
 const fast = ['unit', 'component']
 const tiers = { fast, all: [...fast, 'integration'], unit: ['unit'], component: ['component'], integration: ['integration'] }
@@ -25,7 +27,36 @@ function pythonTests(files, cover) {
   return { counts, files: json(report).files }
 }
 
+/** Run `body` with a fresh marker. A detached reaper ends the marked processes if this runner dies,
+ * and a normal end fails when any of them outlived the suite. */
+function reaped(body) {
+  marker.value = randomUUID()
+  const lifeline = spawn(python, ['tools/reaper.py', marker.value], { detached: true, windowsHide: true, stdio: ['pipe', 'ignore', 'ignore'] })
+  lifeline.unref()
+  const reap = () => {
+    const value = marker.value
+    marker.value = ''
+    const { survivors } = JSON.parse(execute(python, ['tools/reaper.py', value, '--now']).stdout)
+    lifeline.stdin.end()
+    return survivors
+  }
+  let result
+  try {
+    result = body()
+  } catch (error) {
+    reap()
+    throw error
+  }
+  const survivors = reap()
+  if (survivors.length) throw Error('Test processes outlived their suite: ' + survivors.join('; '))
+  return result
+}
+
 export function suite(level, tag, cover = false) {
+  return reaped(() => run(level, tag, cover))
+}
+
+function run(level, tag, cover) {
   const started = performance.now()
   const files = selected(level, tag)
   if (!files.length) throw Error('No matching tests for ' + level + ' ' + (tag ?? ''))

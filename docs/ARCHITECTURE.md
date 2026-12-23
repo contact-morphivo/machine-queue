@@ -262,6 +262,14 @@ flowchart TD
   Without the bridge the plugin never contacts a peer address. It reads and edits through
   its loopback service's `/api/peer/` relay, which proves a shared key to the configured peer
   over mutual TLS. Spoofed names or addresses then fail the handshake instead of feeding data.
+  The relay reaches one machine, so only the paired runtime at that peer's configured address
+  shows its data. Without an Orca address that runtime must be the only one paired. A name taken
+  from the operating system never identifies a machine: two Windows runtimes share it. Any other
+  runtime that answered without the bridge shows "No queue on this machine". A runtime whose plugin
+  list went unanswered keeps the bridge it had and reads as not responding, with its last state and
+  its time. This computer opens first. Every computer names each machine the same way: "Mac" for
+  macOS, otherwise the host name Orca reports. Saved environment labels differ per computer, so they
+  serve only to tell apart two machines that report the same name.
   The relay budget allows a full host inspection. The paired bridge adds
   CLI transit time and may retry a failed read once inside a single total
   deadline. Never retry a write. A disconnected host retains its last snapshot.

@@ -50,7 +50,9 @@ export function fakeCli(options: {
     const command = args.slice(0, 2).join(' ')
     if (command === options.fail) throw new Error('test failure')
     if (command === 'environment list') return { environments: options.paired === false ? [] : [environment] }
-    if (command === 'host name') return { platform: process.platform === 'win32' ? 'darwin' : 'win32', machineName: 'peer' }
+    if (command === 'host name') return args.includes('--environment')
+      ? { platform: process.platform === 'win32' ? 'darwin' : 'win32', machineName: 'Windows' }
+      : { platform: process.platform, machineName: process.platform === 'win32' ? 'Windows' : 'Mac' }
     if (command === 'plugin list') return { plugins: [
       { pluginKey: 'local.machine-queue', isDev: !!options.bridge, status: 'running' }
     ] }

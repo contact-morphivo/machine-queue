@@ -1,4 +1,4 @@
-import { connected, disconnected, retain, type Focus, type FocusResult, type Machine, type Priority, type Report, type Result } from '../protocol.ts'
+import { connected, disconnected, localMachine, retain, type Focus, type FocusResult, type Machine, type Priority, type Report, type Result } from '../protocol.ts'
 import { poll, second, timeout } from '../constants.ts'
 import { lang, setLanguage, t, type Message } from '../messages.ts'
 import { levels } from '../levels.ts'
@@ -114,7 +114,9 @@ export function panel(doc: Document, read: (force: boolean) => Promise<Machine[]
   setLanguage(locale)
   translate(doc)
 
-  const active = () => rows.find(m => m.id === current) ?? rows.find(connected) ?? rows[0]
+  // This computer opens first. Another connected queue opens only when this one cannot be read.
+  const active = () => rows.find(m => m.id === current) ?? rows.find(m => m.id === localMachine && connected(m)) ??
+    rows.find(connected) ?? rows[0]
   function show() {
     const machine = active()
     editor.update(machine)

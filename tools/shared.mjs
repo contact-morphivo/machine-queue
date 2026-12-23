@@ -35,10 +35,13 @@ export const component = file => {
   return 'runtime'
 }
 
+/** Every process a test command starts inherits this run's marker, so tools/reaper.py can find it. */
+export const marker = { name: 'MACHINE_QUEUE_TEST_RUN', value: '' }
+
 export function execute(program, args, { cwd, allowed = [0], timeout = 60_000, input } = {}) {
   const result = spawnSync(program, args, {
     cwd, encoding: 'utf8', windowsHide: true, input, timeout, maxBuffer: 64 * 1024 ** 2,
-    env: { ...process.env, PYTHONDONTWRITEBYTECODE: '1', NO_COLOR: '1' }
+    env: { ...process.env, PYTHONDONTWRITEBYTECODE: '1', NO_COLOR: '1', ...(marker.value && { [marker.name]: marker.value }) }
   })
   if (result.error) throw result.error
   if (!allowed.includes(result.status)) {

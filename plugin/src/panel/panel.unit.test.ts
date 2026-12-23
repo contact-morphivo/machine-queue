@@ -57,7 +57,7 @@ test('a raised hand follows each host across tabs and stale reads without turnin
 test('keeps the previous data, locks stale controls and exposes the cause in the connection tooltip', async t => {
   const { get, doc, click } = panelDOM(t)
   const peer = machine()
-  const local = machine('local')
+  const local = machine('second')
   let rows: Machine[] = [peer, local]
   let fail = false
   const updates: boolean[] = []
@@ -119,7 +119,7 @@ test('keeps the previous data, locks stale controls and exposes the cause in the
 test('the tabs compare host CPU and distinguish a cached reading from a live zero', async t => {
   const { get, doc, click } = panelDOM(t)
   const peer = machine()
-  const local = machine('local')
+  const local = machine('second')
   peer.snapshot!.status.cpu = { logical: 28, usage: 51.8 }
   local.snapshot!.status.cpu = { logical: 10, usage: 0 }
   peer.snapshot!.jobs.waiting[0].since = 250
@@ -180,6 +180,19 @@ test('open the first connected queue and keep a manual selection even when it is
   assert.ok(!get('main').hidden)
 })
 
+test('this computer opens first even when listed after connected peers, and a peer opens only while it is down', async t => {
+  const { get, doc } = panelDOM(t)
+  const local = machine('local')
+  let rows: Machine[] = [machine('first'), machine('second'), local]
+  const update = panel(doc, async () => rows, () => assert.fail(), () => assert.fail())
+  await update()
+  assert.equal(get('#machines button:last-child').getAttribute('aria-pressed'), 'true')
+  const other = panelDOM(t)
+  rows = [machine('first'), { ...local, snapshot: null, error: 'Offline' }]
+  await panel(other.doc, async () => rows, () => assert.fail(), () => assert.fail())()
+  assert.equal(other.get('#machines button').getAttribute('aria-pressed'), 'true')
+})
+
 test('an empty or initially offline source has an accessible status and can recover', async t => {
   const { get, doc } = panelDOM(t)
   let rows: Machine[] = []
@@ -203,7 +216,7 @@ test('only the current lookup can show a selected workspace name and closing it 
   const peer = machine()
   const search = { name: 'Film <test>', host: 'Test host' }
   peer.spaces = [{ id: 'win', name: search.name, path: peer.workers[0].path, hostId: 'runtime:peer', badge: search.host }]
-  const update = panel(doc, async () => [peer, machine('local')], () => assert.fail(), () => assert.fail(),
+  const update = panel(doc, async () => [peer, machine('second')], () => assert.fail(), () => assert.fail(),
     async () => ({ ok: false as const, message: 'Unavailable', search }))
   await update()
   click('#waiting .label')
@@ -233,7 +246,7 @@ test('opening a workspace and failures stay inside the status line through polls
   peer.spaces = [{ id: 'win', name: 'Rain timing', path: peer.workers[0].path, hostId: 'runtime:peer' }]
   const failure = Promise.withResolvers<{ ok: false; message: string }>()
   let count = 0
-  const update = panel(doc, async () => [peer, machine('local')], () => assert.fail(), () => assert.fail(), async () => {
+  const update = panel(doc, async () => [peer, machine('second')], () => assert.fail(), () => assert.fail(), async () => {
     if (count++) throw Error('unavailable')
     return failure.promise
   })
