@@ -4,6 +4,7 @@ import re
 import subprocess
 
 from . import TIMEOUT
+from .processes import bounded
 
 
 def body(machine, job, elapsed):
@@ -21,14 +22,13 @@ def body(machine, job, elapsed):
 
 
 class Orca:
-    def __init__(self, env, run=subprocess.run):
+    def __init__(self, env, run=bounded):
         self.cli = env.get("OMQ_ORCA_CLI")
         self.default = env.get("OMQ_ORCA_RUN")
         self.run = run
 
     def _call(self, *args, data=None):
-        response = self.run([self.cli, "orchestration", *args, "--json"], input=data,
-                            stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, timeout=TIMEOUT,
+        response = self.run([self.cli, "orchestration", *args, "--json"], input=data, timeout=TIMEOUT,
                             creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
         result = json.loads(response.stdout)
         if response.returncode or not isinstance(result, dict) or result.get("ok") is not True:

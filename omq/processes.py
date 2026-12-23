@@ -4,6 +4,7 @@ from pathlib import Path
 import os
 import subprocess
 import sys
+import tempfile
 import time
 from functools import lru_cache
 from types import SimpleNamespace
@@ -14,6 +15,7 @@ from . import GIB, canonical
 
 WINDOWS_DETACHED = 0x00000208  # DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP
 NICENESS = 19
+GRACE_SECONDS = 1
 PACKAGE_ROOT = Path(__file__).resolve().parent.parent
 
 
@@ -91,6 +93,26 @@ def stop(members):
         # A denied signal leaves the process and its reservation for the next reconciliation.
         with suppress(psutil.NoSuchProcess, psutil.AccessDenied):
             proc.kill()
+
+
+def bounded(argv, input=None, timeout=None, popen=subprocess.Popen, **options):
+    """Run a short command whose answer arrives within `timeout` seconds, whatever its descendants do.
+    Input and output pass through temporary files, so a descendant that inherited them cannot keep
+    a pipe open. Only the direct child is awaited. At the limit it is killed with every descendant."""
+    with tempfile.TemporaryFile() as source, tempfile.TemporaryFile() as sink:
+        source.write(input or b"")
+        source.seek(0)
+        child = popen(argv, stdin=source, stdout=sink, stderr=subprocess.DEVNULL, **options)
+        try:
+            code = child.wait(timeout=timeout)
+        except subprocess.TimeoutExpired:
+            with suppress(psutil.NoSuchProcess):
+                stop([psutil.Process(child.pid), *psutil.Process(child.pid).children(recursive=True)])
+            with suppress(subprocess.TimeoutExpired):
+                child.wait(timeout=GRACE_SECONDS)
+            raise
+        sink.seek(0)
+        return subprocess.CompletedProcess(argv, code, sink.read())
 
 
 def _names(config, owned):

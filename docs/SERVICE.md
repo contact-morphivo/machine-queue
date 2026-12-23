@@ -133,6 +133,9 @@ omq --client alice wait 2
   The child gets essential system settings and explicitly selected `--env NAME`
   values. Use an absolute executable path when environments differ. Recipe commands
   own their own directory and environment. The daemon never evaluates a shell string.
+  Every child also gets `MSBUILDDISABLENODEREUSE=1`, which no request can change.
+  Idle MSBuild nodes would otherwise keep a finished job running. A later build could
+  then run its compiler in a node outside its own job.
 - A synchronous nested `omq run` inherits a scoped parent handle, project and
   principal. It never sends the handle: it proves it with `X-OMQ-Parent` (see the
   [HTTP reference](#http-reference)). The daemon checks that proof, the process

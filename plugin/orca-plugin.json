@@ -2,7 +2,7 @@
   "manifestVersion": 2,
   "id": "machine-queue",
   "name": "Machine Queue",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "description": "Inspect queues, dependencies, progress and priorities on machines paired with Orca.",
   "engines": {
     "orca": ">=1.4.313"

@@ -1,8 +1,9 @@
+from subprocess import TimeoutExpired
 from unittest import TestCase
 from unittest.mock import patch, Mock
 import psutil
 from omq.processes import (process, lineage, group, stop, clock, monitor, spawn, executable,
-                          supervised, detached, boot_id, background, NICENESS)
+                          supervised, detached, boot_id, background, bounded, NICENESS)
 from types import SimpleNamespace
 from omq import GIB
 
@@ -106,3 +107,29 @@ class ProcessTest(TestCase):
         current.return_value.nice.side_effect = psutil.AccessDenied()
         darwin.setpriority.side_effect = OSError
         background(False, current, darwin)
+
+    def test_a_bounded_command_answers_through_files_and_ends_its_whole_tree_at_the_limit(self):
+        seen = []
+
+        def popen(argv, stdin, stdout, stderr, **options):
+            seen.append((argv, stdin.read(), options))
+            stdout.write(b"a\0b\0")
+            return Mock(pid=5, wait=Mock(return_value=3))
+        result = bounded(["cli"], input=b"body", timeout=4, popen=popen, creationflags=0)
+        self.assertEqual((result.returncode, result.stdout), (3, b"a\0b\0"))
+        self.assertEqual(seen, [(["cli"], b"body", dict(creationflags=0))])
+        self.assertEqual(bounded(["cli"], popen=popen).stdout, b"a\0b\0")
+        child = Mock(pid=5)
+        child.wait.side_effect = [TimeoutExpired("cli", 4), TimeoutExpired("cli", 1)]
+        with patch("omq.processes.psutil.Process") as proc:
+            descendant = Mock()
+            proc.return_value.children.return_value = [descendant]
+            with self.assertRaises(TimeoutExpired):
+                bounded(["cli"], timeout=4, popen=lambda *a, **k: child)
+            proc.return_value.kill.assert_called_once_with()
+            descendant.kill.assert_called_once_with()
+            proc.return_value.children.assert_called_once_with(recursive=True)
+            child.wait.side_effect = [TimeoutExpired("cli", 4), 0]
+            proc.side_effect = psutil.NoSuchProcess(5)
+            with self.assertRaises(TimeoutExpired):
+                bounded(["cli"], timeout=4, popen=lambda *a, **k: child)

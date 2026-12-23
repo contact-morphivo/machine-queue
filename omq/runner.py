@@ -21,6 +21,10 @@ from .processes import background, spawn, stop, supervised
 INHERIT = {"PATH", "USER", "LOGNAME", "HOME", "LANG", "LC_ALL", "TMP", "TEMP", "TMPDIR", "SYSTEMROOT",
            "COMSPEC", "USERPROFILE", "APPDATA", "LOCALAPPDATA", "PATHEXT", "WINDIR", "PROGRAMFILES"}
 TRANSPORT_ERRORS = (OSError, HTTPException, Fault)
+# MSBuild keeps idle worker nodes for later builds. A job's own nodes would hold its
+# reservation after the build, and a node left by another program would run the job's
+# compiler outside its process tree. No job can turn reuse back on.
+ENFORCED = {"MSBUILDDISABLENODEREUSE": "1"}
 
 
 def artifacts(home):
@@ -67,6 +71,7 @@ def log_size(home, job):
 def child_env(task, source):
     env = {k: v for k, v in source.items() if k.upper() in INHERIT}
     env.update(task["payload"].get("env", {}))
+    env.update(ENFORCED)
     env.update(OMQ_HOME=task["home"], OMQ_CLIENT=task["principal"], OMQ_PROJECT=task["project"],
                OMQ_PARENT_TICKET=str(task["ticket"]), OMQ_PARENT_GENERATION=str(task["generation"]),
                OMQ_PARENT_HANDLE=scope(task["token"]))

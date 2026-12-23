@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "orca-machine-queue"
-version = "0.2.0"
+version = "0.2.1"
 description = "Local resource scheduler with a SQLite-backed supervisor, CLI and MCP"
 license = "MIT"
 license-files = ["LICENSE"]

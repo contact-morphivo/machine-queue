@@ -30,6 +30,9 @@ class Runner(TestCase):
         self.assertNotIn("OMQ_OLD", env)
         self.assertEqual(env["OMQ_PARENT_TICKET"], "1")
         self.assertNotEqual(env["OMQ_PARENT_HANDLE"], "t")
+        self.assertEqual(env["MSBUILDDISABLENODEREUSE"], "1")
+        reuse = dict(self.task, payload=dict(self.task["payload"], env=dict(MSBUILDDISABLENODEREUSE="0")))
+        self.assertEqual(child_env(reuse, {"MSBUILDDISABLENODEREUSE": "0"})["MSBUILDDISABLENODEREUSE"], "1")
         with patch("omq.runner.os.chdir"), patch("omq.runner.os.execvpe", side_effect=OSError), \
                 patch("omq.runner.sys.stderr"):
             self.assertEqual(command(BytesIO()), EXIT_FAILURE)

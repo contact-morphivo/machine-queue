@@ -147,6 +147,12 @@ changes, retries, stale deliveries and a reopened SQLite store. Use isolated
 loopback hosts for the panel edit and reopen the panel to verify the server
 keeps the setting. Never send test alerts to an actual Run.
 
+Short commands such as the Orca transport run through one bounded helper. Run
+`node tools/tests.mjs integration supervisor` to check it with real processes. A
+command whose descendant holds its output must return at the limit with no
+descendant left. A command that exits while a descendant still holds the output
+must answer at once with its exact bytes.
+
 Run `node tools/tests.mjs component supervisor` for the runner boundary and
 `node tools/tests.mjs integration daemon` for real subprocess recovery. The
 integration harness launches disposable hosts on OS-selected loopback ports,
