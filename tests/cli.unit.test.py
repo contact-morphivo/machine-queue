@@ -1,4 +1,5 @@
 from base64 import b64encode
+from contextlib import redirect_stderr
 from io import BytesIO, StringIO
 import json
 from pathlib import Path
@@ -103,6 +104,10 @@ class CommandLine(TestCase):
         self.assertEqual([c.partition("&")[0] for c in cursors], ["/v1/jobs/1?version=" + v for v in "0334"])
         self.assertEqual(timer.call_count, 2)
         self.assertEqual(exit_status(dict(outcome="cancelled", exit_code=0)), EXIT_FAILURE)
+        stopped = Mock(return_value=dict(outcome="failed", exit_code=EXIT_FAILURE, light_stopped="Held too much RAM"))
+        with redirect_stderr(StringIO()) as said:
+            self.assertEqual(follow(stopped, 1, self.out, "wait", timer), EXIT_FAILURE)
+        self.assertEqual(said.getvalue(), "omq: stopped: Held too much RAM\n")
         self.assertEqual(exit_status(dict(outcome="cancelled", exit_code=-9)), EXIT_FAILURE)
         self.assertEqual(exit_status(dict(outcome="unconfirmed", exit_code=None)), EXIT_FAILURE)
         self.assertEqual(exit_status(dict(outcome="failed", exit_code=-9)), 137)

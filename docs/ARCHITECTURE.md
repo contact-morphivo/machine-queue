@@ -173,7 +173,8 @@ nothing, so its pages earn no credit and its request is subtracted only after it
 turns into ordinary work. Admission grants waiting light work before ranking
 anything else (`admission.plan`). `light.py` owns its limits, the refusal
 reasons, the return of a deferred ticket once a light slot frees, the switch to
-ordinary work and the overlap notes.
+ordinary work, its memory limit and the overlap notes. `transitions.oversized`
+stops light work at that limit.
 
 The store queries terminal records by completion time for `status.activity`.
 Its rolling day covers all tickets that finished in the window, independently

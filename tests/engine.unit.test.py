@@ -3,7 +3,7 @@ from unittest.mock import Mock, patch
 from omq import digest
 from omq import EXIT_FAILURE, Fault, GIB, LEASE_SECONDS
 from omq.leases import receipt, scope
-from omq.light import LIGHT_SECONDS
+from omq.light import LIGHT_SECONDS, MEMORY_LIMIT_GB, OVERSIZED
 from omq.operations import submit
 from support import actor, parent_proof, request, service
 
@@ -263,6 +263,33 @@ class Tests(TestCase):
         declined = self.change("submit", request("big", light=True, cores=8, estimate=60))
         self.assertFalse(declined["light"])
         self.assertIn("cores", declined["light_declined"])
+
+    def test_light_work_is_stopped_once_it_holds_far_more_memory_than_it_may_declare(self):
+        self.change("submit", request("light", light=True, estimate=60))
+        task = self.start()
+        proc = Mock(pid=42)
+        self.engine.members.return_value = [proc]
+        proc.memory_full_info.return_value.uss = MEMORY_LIMIT_GB * GIB - 1
+        self.engine.step()
+        self.assertEqual(self.store.get(1)["state"], "running")
+        proc.memory_full_info.return_value.uss += 1
+        self.engine.step()
+        self.assertEqual((self.store.get(1)["state"], self.store.get(1)["stop_reason"]), ("fencing", "memory"))
+        self.engine.members.return_value = []
+        self.engine.signal(1, digest(task["token"]), "release", dict(generation=1, receipt=receipt(task["token"], 1, 0)))
+        row = self.store.get(1)
+        self.assertEqual((row["outcome"], row["exit_code"], row["light_stopped"]), ("failed", EXIT_FAILURE, OVERSIZED))
+
+    def test_light_work_turned_ordinary_keeps_running_past_the_light_memory_limit(self):
+        self.change("submit", request("light", light=True, estimate=60))
+        self.start()
+        with self.store.tx():
+            self.store.refresh(dict(self.store.get(1), light_converted=True))
+        proc = Mock(pid=42)
+        proc.memory_full_info.return_value.uss = 2 * MEMORY_LIMIT_GB * GIB
+        self.engine.members.return_value = [proc]
+        self.engine.step()
+        self.assertEqual(self.store.get(1)["state"], "running")
 
     def test_a_ticket_deferred_by_a_full_light_limit_starts_light_once_the_slot_frees(self):
         with patch("omq.light.LIGHT_LIMIT", 1):

@@ -247,6 +247,11 @@ as light with `omq run --light`, `light: true` over HTTP or MCP, or give its typ
 - Work that runs longer than 300 seconds turns into ordinary running work. The
   record gets `light_converted: true`, and admission counts its reservation from
   then on. The command keeps its low priority.
+- The service stops light work whose processes hold 4 GiB of unique RAM, twice
+  the most it may declare, because admission never counted that memory. The job
+  fails, and `light_stopped` and the CLI say to submit it as ordinary work with the
+  RAM it needs. Work that already turned ordinary is not stopped. Shared pages and
+  processes the service cannot read do not count.
 - An exclusive or manual job that runs beside light work lists those tickets in
   `light_overlap`. The light job lists them in `overlapped`. Light processes
   are supervised, so they never contaminate a measurement.

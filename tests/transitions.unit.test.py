@@ -2,10 +2,11 @@ from unittest import TestCase
 from omq import digest
 from omq import Fault, LEASE_SECONDS, EXIT_FAILURE
 from omq.store import Store
-from omq.transitions import (reserve, signal, fence, cancel, complete, lost, conflict, dependency_failed,
+from omq.transitions import (reserve, signal, fence, oversized, cancel, complete, lost, conflict, dependency_failed,
                              reconcile, reap, prior)
 from omq.leases import receipt, grant
 from omq.config import private_write
+from omq.light import MEMORY_LIMIT_GB, OVERSIZED
 from omq.runner import artifacts, receipt_file
 from support import host, job, clock
 
@@ -26,6 +27,16 @@ class Transitions(TestCase):
     def start(self):
         self.assertEqual(self.send("start", pid=42, born=3.0), "run")
         return self.store.get(1)
+
+    def test_only_running_work_at_the_light_memory_limit_is_stopped(self):
+        waiting = job(2, light=True)
+        oversized(self.store, waiting, MEMORY_LIMIT_GB, 100)
+        self.assertEqual(waiting["state"], "waiting")
+        item = self.start()
+        oversized(self.store, item, MEMORY_LIMIT_GB - 1, 100)
+        self.assertEqual(item["state"], "running")
+        oversized(self.store, item, MEMORY_LIMIT_GB, 100)
+        self.assertEqual((item["state"], item["stop_reason"], item["light_stopped"]), ("fencing", "memory", OVERSIZED))
 
     def test_start_then_renew_then_release_once(self):
         self.assertEqual(self.task["payload"]["argv"], ["work"])

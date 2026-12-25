@@ -90,8 +90,10 @@ class Engine:
                 continue
             members = self._inspect(job, now)
             owned.update(p.pid for p in members or [])
-            # Light work reserves no memory, so the free-memory sample owes it nothing back.
-            if not job["parent"] and not light.unreserved(job):
+            if light.unreserved(job):
+                # It reserves no memory, so the free-memory sample owes it nothing back.
+                transitions.oversized(self.store, job, processes.committed_ram(members, light.MEMORY_LIMIT_GB), now.now)
+            elif not job["parent"]:
                 committed += processes.committed_ram(members, job["mem_gb"])
             if transitions.lost(self.store, job, now):
                 lease = self.store.lease(job["ticket"])

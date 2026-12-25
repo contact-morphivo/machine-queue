@@ -6,6 +6,10 @@ LIGHT_SECONDS = TEN_MINUTES // 2
 LIGHT_LIMIT = 6
 # The most a light job may declare. Anything larger is ordinary work.
 LIGHT_RESOURCES = dict(cores=2, mem_gb=2, gpu_slots=0)
+# A running light job that holds this much unique memory is stopped, since admission never counted it.
+MEMORY_LIMIT_GB = 2 * LIGHT_RESOURCES["mem_gb"]
+OVERSIZED = (f"Light work held {MEMORY_LIMIT_GB} GiB of RAM, more than it may use without a reservation. "
+             "Submit it as ordinary work with the RAM it needs")
 FULL = f"{LIGHT_LIMIT} light jobs already run; it turns light again when a slot frees"
 
 

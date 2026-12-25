@@ -4,6 +4,7 @@ from math import isfinite
 from . import CONFLICT, EXIT_FAILURE, Fault, check, fields, integer
 from .config import read
 from .leases import action, confirm, expired, grant, pulse, verify
+from .light import MEMORY_LIMIT_GB, OVERSIZED
 from .runner import receipt_file
 
 ACTIVE = ("running", "granted")
@@ -67,6 +68,13 @@ def fence(store, job, why, stamp, actor="daemon"):
         store.save(job, "fencing", stamp, actor, reason=why)
 
 
+def oversized(store, job, used, stamp):
+    """Stop unreserved light work at MEMORY_LIMIT_GB. `used` is its verified unique memory in whole GiB."""
+    if job["state"] == "running" and used >= MEMORY_LIMIT_GB:
+        job["light_stopped"] = OVERSIZED
+        fence(store, job, "memory", stamp)
+
+
 def cancel(store, job, actor, stamp, reason="Parent no longer active"):
     children = [job]
     live = store.active()
@@ -97,6 +105,10 @@ def _retry(store, job, now, reason):
     store.save(job, "retry", now, reason=reason)
 
 
+def _fail(store, job, code, now):
+    store.finish(job, "failed", code or EXIT_FAILURE, now)
+
+
 def complete(store, job, code, now):
     children = [j for j in store.active() if j["parent"] == job["ticket"]]
     if children:
@@ -110,6 +122,8 @@ def complete(store, job, code, now):
         store.finish(job, "cancelled", code, now)
     elif code is None or reason == "expired":
         store.finish(job, "unconfirmed", code, now)
+    elif reason == "memory":
+        _fail(store, job, code, now)
     elif reason == "preempt":
         _retry(store, job, now, "Preempted")
     elif job.get("retry_state") == "contaminated":
@@ -117,7 +131,7 @@ def complete(store, job, code, now):
             _retry(store, job, now, job["retry_reason"])
         else:
             job["retry_state"] = "exhausted"
-            store.finish(job, "failed", code or EXIT_FAILURE, now)
+            _fail(store, job, code, now)
     else:
         store.finish(job, "failed" if code else "succeeded", code, now)
 

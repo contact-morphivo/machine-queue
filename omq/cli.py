@@ -211,6 +211,8 @@ def follow(send, ticket, out, op, pause=time.sleep):
         if "outcome" in row:
             if op == "wait":
                 display(row, out)
+            if "light_stopped" in row:
+                print("omq: stopped:", row["light_stopped"], file=sys.stderr, flush=True)
             return exit_status(row)
         if row["version"] == version:
             watch.idle()
