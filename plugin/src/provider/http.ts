@@ -2,6 +2,7 @@ import { sameWaitingJob, validPriority, type Change, type Control, type Edge, ty
   type Snapshot } from '../protocol.ts'
 import { command, validDetails, validExtras } from './control.ts'
 import { complete } from './order.ts'
+import { refused, type Peer } from './relay.ts'
 import { httpStatus, limits, second, timeout } from '../constants.ts'
 import { t } from '../messages.ts'
 import { annotate } from '../assignments.ts'
@@ -93,15 +94,18 @@ export class HttpQueue {
   private service?: Pick<LocalService, 'update' | 'start'>
   private request: typeof fetch
   private api: string
+  private peer?: Peer
 
   // `api` is '/api/' for a queue's own service or '/api/peer/' for the loopback relay to its peer.
+  // With `peer` a reply counts only when the service verified its peer at that address.
   constructor(host: string, port: number, service?: Pick<LocalService, 'update' | 'start'>,
-              request: typeof fetch = fetch, api = '/api/') {
+              request: typeof fetch = fetch, api = '/api/', peer?: Peer) {
     this.url = `http://${host}:${port}`
     this.port = port
     this.service = service
     this.request = request
     this.api = api
+    this.peer = peer
   }
 
   private async get(path: string, signal: AbortSignal) {
@@ -119,10 +123,11 @@ export class HttpQueue {
       if (error instanceof Error && error.name === 'TimeoutError') throw new ReadError(t('timedOut', timeout.http / second))
       throw new ReadError(t('offline') + (code ? ' · ' + code : ''))
     }
-    if (!response.ok) {
-      // Release the connection. An error body is never read.
+    const refusal = refused(response, this.peer)
+    if (refusal) {
+      // Release the connection. The body of an error or of another machine is never read.
       await response.body?.cancel().catch(() => undefined)
-      throw new ReadError(`HTTP ${response.status}`)
+      throw new ReadError(refusal)
     }
     return boundedJson(response) as Promise<never>
   }

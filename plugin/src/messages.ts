@@ -402,6 +402,7 @@ const messages = {
   noList: ['Missing machine list.', 'Brak listy maszyn.'],
   noHost: ['Orca has no queue endpoint for this host.', 'Orca nie udostępnia adresu kolejki na tym hoście.'],
   noPeer: ['Machine is not responding', 'Maszyna nie odpowiada'],
+  silentSince: ['No answer since {0}', 'Nie odpowiada od {0}'],
   noQueue: ['No queue on this machine.', 'Brak kolejki na tej maszynie.'],
   lastState: ['{0} · last state from {1}', '{0} · ostatni stan z {1}'],
   noPort: ['Invalid queue port.', 'Nieprawidłowy port kolejki.'],

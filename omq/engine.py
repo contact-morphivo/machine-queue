@@ -1,5 +1,7 @@
 """Serialize decisions and grants. Execute no external command inside a transaction."""
 from contextlib import contextmanager
+import threading
+from typing import NamedTuple
 
 from . import EXIT_FAILURE, HISTORY_SIZE, NOT_FOUND, Fault
 from . import admission, forecast, history, light, operations, processes, runner, transitions
@@ -8,6 +10,17 @@ from .containment import windows_busy
 from .policy import validate
 from .runner import launch_runner
 from .waits import Waits
+
+
+class Look(NamedTuple):
+    """What the operating system said about the running attempts. `facts` maps an attempt to its
+    processes, or None when they cannot be trusted, and to the RAM they already hold."""
+    facts: dict
+    sample: dict
+
+
+def _attempt(job):
+    return job["ticket"], job["pid"], job["born"]
 
 
 class Engine:
@@ -25,6 +38,8 @@ class Engine:
         self.stop = stop
         self.runners = []
         self.sample = {}
+        self.viewing = threading.Lock()
+        self.view = None
         self.console = Console()
         self.waits = Waits()
 
@@ -62,24 +77,45 @@ class Engine:
         return admission.budget(self.config, state, self.sample)
 
     def snapshot(self):
+        """Readers that ask together share one view. An event, a new sample or a new second replaces it."""
+        with self.viewing:
+            with self.store.lock:
+                now = self.clock().now
+                mark = self.store.sequence(), now, self.sample
+                if self.view is None or self.view[0] != mark:
+                    rows, limits = self.store.active(), self._limits()
+                    recent, self.view = self.store.history(), None
+                    limits["activity"] = self.store.activity(now)
+            if self.view is None:
+                history.annotate(rows, recent)
+                self.view = mark, forecast.view(rows, limits, now, recent, mark[0])
+            view = self.view[1]
+        # A reader narrows these records to what its principal may see.
+        return dict(view, status=dict(view["status"]), forecast=dict(view["forecast"]))
+
+    def _look(self):
+        """Inspect processes. It can take seconds, so clients must not wait for it."""
         with self.store.lock:
-            rows, limits = self.store.active(), self._limits()
-            recent, seq, now = self.store.history(), self.store.sequence(), self.clock().now
-            limits["activity"] = self.store.activity(now)
-        history.annotate(rows, recent)
-        return forecast.view(rows, limits, now, recent, seq)
+            leases = [(j, self.store.lease(j["ticket"])) for j in self.store.active() if j["state"] != "waiting"]
+        now, facts, owned = self.clock(), {}, set()
+        for job, lease in leases:
+            members = self.members(job["pid"], job["born"])
+            # If the boot clock moved, never signal a possibly unrelated process.
+            # A matching live tree still holds its resources until disappearance.
+            if members and lease["boot"] != now.boot:
+                members = None
+            owned.update(p.pid for p in members or [])
+            facts[_attempt(job)] = members, self._charged(job, members)
+        return Look(facts, self.observe(self.config, owned))
 
-    def _inspect(self, job, now):
-        lease = self.store.lease(job["ticket"])
-        members = self.members(job["pid"], job["born"])
-        # If the boot clock moved, never signal a possibly unrelated process.
-        # A matching live tree still holds its resources until disappearance.
-        if members and lease["boot"] != now.boot:
-            return None
-        return members
+    @staticmethod
+    def _charged(job, members):
+        if light.unreserved(job):
+            return processes.committed_ram(members, light.MEMORY_LIMIT_GB)
+        return 0 if job["parent"] else processes.committed_ram(members, job["mem_gb"])
 
-    def _settle(self, now):
-        owned, stops = set(), []
+    def _settle(self, now, facts):
+        stops = []
         committed = 0
         for original in reversed(self.store.active()):
             job = self.store.get(original["ticket"])
@@ -88,20 +124,19 @@ class Engine:
                 continue
             if transitions.reconcile(self.store, job, now, self.home):
                 continue
-            members = self._inspect(job, now)
-            owned.update(p.pid for p in members or [])
+            members, charged = facts[_attempt(job)]
             if light.unreserved(job):
                 # It reserves no memory, so the free-memory sample owes it nothing back.
-                transitions.oversized(self.store, job, processes.committed_ram(members, light.MEMORY_LIMIT_GB), now.now)
-            elif not job["parent"]:
-                committed += processes.committed_ram(members, job["mem_gb"])
+                transitions.oversized(self.store, job, charged, now.now)
+            else:
+                committed += charged
             if transitions.lost(self.store, job, now):
                 lease = self.store.lease(job["ticket"])
                 if lease["boot"] == now.boot and windows_busy(lease["verifier"]):
                     members = None
                 if transitions.reap(self.store, job, members, now):
                     stops.extend(members)
-        return owned, stops, committed
+        return stops, committed
 
     def _plan(self, now):
         # Dependencies always have smaller tickets. Recover all completions first,
@@ -135,14 +170,26 @@ class Engine:
                 if job["state"] == "granted" and job["attempt"] == task["generation"]:
                     transitions.complete(self.store, job, EXIT_FAILURE, self.clock().now)
 
-    def step(self):
-        self.runners = [p for p in self.runners if p.poll() is None]
+    def _advance(self, look):
+        """Settle and grant from one look, or None when an attempt started after it was taken."""
         with self.tx():
+            if any(j["state"] != "waiting" and _attempt(j) not in look.facts for j in self.store.active()):
+                return None
             now = self.clock()
             self._cleanup(now.now)
-            owned, stops, committed = self._settle(now)
-            self.sample = dict(self.observe(self.config, owned), committed_ram_gb=committed)
-            tasks = self._plan(now)
+            stops, committed = self._settle(now, look.facts)
+            self.sample = dict(look.sample, committed_ram_gb=committed)
+            return stops, self._plan(now)
+
+    def step(self):
+        self.runners = [p for p in self.runners if p.poll() is None]
+        # A command that starts during a look needs another one.
+        result = self._advance(self._look()) or self._advance(self._look())
+        if not result:
+            # Commands keep starting. The last look holds the store, so none can start during it.
+            with self.store.lock:
+                result = self._advance(self._look())
+        stops, tasks = result
         if stops:
             self.stop(stops)
         for task in tasks:

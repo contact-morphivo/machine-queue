@@ -4,6 +4,7 @@ import { order } from './order.ts'
 import { command } from './control.ts'
 import type { Update } from '../protocol.ts'
 import { HttpQueue, ReadError, invalid, snapshot, stale, validChange, type Dashboard } from './http.ts'
+import type { Peer } from './relay.ts'
 import { t } from '../messages.ts'
 import { cli, discover, inventory, linkJobs, machineName, ownName, remote, type Cli, type Inventory, type Target } from '../orca.ts'
 import { localMachine, sameWaitingJob, stamp, type Change, type Machine, type Priority, type QueueSource, type Result, type Snapshot } from '../protocol.ts'
@@ -13,6 +14,8 @@ const local: Target = {
   id: localMachine, name: machineName(process.platform), get label() { return t('local') },
   windows: process.platform === 'win32'
 }
+
+const configured = (machines: Settings['machines']) => Object.entries(machines).filter(([name]) => name !== local.name)
 
 type Route = { target: Target; dashboard?: Dashboard; info?: Inventory }
 type Endpoint = Pick<HttpQueue, 'read' | 'priority' | 'control'>
@@ -53,9 +56,9 @@ export class MachineQueues implements QueueSource {
     this.routes.clear()
   }
 
-  localQueue(port = settings(this.config, this.overrides).port, api?: string) {
+  localQueue(port = settings(this.config, this.overrides).port, api?: string, peer?: Peer) {
     return new HttpQueue(loopback, port, this.config.credential ? undefined : this.service,
-      panelRequest(this.config, port, this.request), api)
+      panelRequest(this.config, port, this.request), api, peer)
   }
 
   async localState(signal: AbortSignal) {
@@ -164,8 +167,11 @@ export class MachineQueues implements QueueSource {
     // Names and addresses are spoofable, so never talk to the peer directly: the local service
     // relays reads and edits to its one configured peer and proves the key for us.
     // Only a host that answered without the bridge has no queue. One that did not answer is busy.
-    if (!this.relayed(target, machines)) throw new ReadError(t(target.bridge === undefined ? 'noPeer' : 'noQueue'))
-    return this.localQueue(port, '/api/peer/')
+    if (this.relayed(target, machines)) return this.localQueue(port, '/api/peer/')
+    const refusal = t(target.bridge === undefined ? 'noPeer' : 'noQueue')
+    if (!target.address || configured(machines).length !== 1) throw new ReadError(refusal)
+    // A router may have moved the peer. The service proves by certificate where its peer answers.
+    return this.localQueue(port, '/api/peer/', { address: target.address, refusal })
   }
 
   // The relay reaches only the service's one configured peer, so a card may show its data only when
@@ -173,7 +179,7 @@ export class MachineQueues implements QueueSource {
   // system identifies nothing: two Windows runtimes share it. Only when Orca gives no address may the
   // single paired runtime stand for the single configured peer.
   private relayed(target: Target, machines: Settings['machines']) {
-    const peers = Object.entries(machines).filter(([name]) => name !== local.name)
+    const peers = configured(machines)
     if (target.id === local.id || peers.length !== 1) return false
     const [[name, server]] = peers
     if (target.address) {

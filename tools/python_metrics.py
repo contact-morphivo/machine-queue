@@ -51,7 +51,7 @@ def inspect(files, tests):
                 report["magicNumbers"].append(f"{at} {node.value}")
     # Constructors and protocol hooks are invoked by the language and standard library.
     implicit = {"__init__", "__enter__", "__exit__", "__post_init__", "__call__",
-                "do_GET", "do_POST", "log_message", "service_actions", "handle_error"}
+                "do_GET", "do_POST", "log_message", "handle_error"}
     for name in sorted(declarations.keys() - consumers - implicit):
         report["testOnly" if name in tested else "deadCode"].append(f"{declarations[name]} {name}")
     return report

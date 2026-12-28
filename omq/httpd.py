@@ -6,7 +6,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
 import os
 import sys
-import time
+import threading
 import uuid
 
 from . import proofs
@@ -152,17 +152,41 @@ class Server(ThreadingHTTPServer):
         super().__init__(*args, **kwargs)
         self.challenges = proofs.Challenges()
 
-    def service_actions(self):
-        # A burst of log followers must not cause a process scan per request.
-        now = time.monotonic()
-        if now >= getattr(self, "next_step", 0):
-            self.next_step = now + POLL_SECONDS
-            self.api.engine.step()
-            self.api.engine.waits.tick()
-            self.alerts.poll()
-
     def handle_error(self, request, client_address):
         print("Queue connection ended prematurely", file=sys.stderr)
+
+
+class Scheduler:
+    """Decides on its own thread, so accepting a client never waits for a process scan."""
+
+    def __init__(self, engine, alerts, stop):
+        self.engine = engine
+        self.alerts = alerts
+        self.stop = stop
+        self.failure = None
+        self.ended = threading.Event()
+        self.thread = threading.Thread(target=self._work, name="scheduler")
+
+    def _work(self):
+        try:
+            while not self.ended.wait(POLL_SECONDS):
+                self.engine.step()
+                self.engine.waits.tick()
+                self.alerts.poll()
+        except Exception as error:
+            # A daemon that cannot decide must not keep answering. The service manager starts it again.
+            self.failure = error
+            self.stop()
+
+    def __enter__(self):
+        self.thread.start()
+        return self
+
+    def __exit__(self, *_):
+        self.ended.set()
+        self.thread.join()
+        if self.failure:
+            raise self.failure
 
 
 def binding(home, config):
@@ -181,13 +205,14 @@ def serve(home):
         api = Api(Engine(home, config, store), uuid.uuid4().hex)
         with ThreadPoolExecutor() as delivery, Server(binding(home, config), Handler) as server:
             server.api = api
-            server.alerts = Alerts(api.engine, delivery.submit, Orca(os.environ))
+            alerts = Alerts(api.engine, delivery.submit, Orca(os.environ))
             runtime = dict(machine=config["machine"], instance=api.instance, port=server.server_port, machines={})
             private_write(home / "runtime.json", runtime)
             api.engine.step()
             print("Machine Queue ready", server.server_port, flush=True)
             try:
-                server.serve_forever(poll_interval=POLL_SECONDS)
+                with Scheduler(api.engine, alerts, server.shutdown):
+                    server.serve_forever(poll_interval=POLL_SECONDS)
             finally:
                 # Closing the listener joins handler threads. Release held reads first.
                 api.engine.waits.close()

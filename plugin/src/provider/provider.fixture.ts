@@ -8,7 +8,7 @@ import { machineName } from '../orca.ts'
 import type { Config } from './service.ts'
 
 export const port = 4812
-export const here = machineName(process.platform, 'Lokalna')
+export const here = machineName(process.platform, 'Windows')
 export const there = process.platform === 'win32' ? 'Mac' : 'Windows'
 
 export function project(t: TestContext) {

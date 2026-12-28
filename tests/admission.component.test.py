@@ -86,6 +86,16 @@ class Allocation(TestCase):
         self.engine.launch.assert_called_once()
         self.assertEqual(self.engine.snapshot()["status"]["queue_cores"], 6)
 
+    def test_a_job_that_no_longer_fits_after_a_change_of_limits_lets_the_rest_start(self):
+        self.add("measure", project="second", cores=8, estimate=60)
+        self.add("build", estimate=30)
+        self.engine.mutate(self.operator, "headroom", {
+            "headroom": {"cpu_percent": 25, "ram_gb": 0}, "revision": 1})
+        self.engine.step()
+        self.assertEqual([self.engine.store.get(n)["state"] for n in (1, 2)], ["waiting", "granted"])
+        waiting = self.engine.snapshot()["jobs"]["waiting"]
+        self.assertEqual([j["why"] for j in waiting], ["Needs 8 CPU threads. Queue limit 6"])
+
     def finish(self, ticket):
         token = self.engine.launch.call_args[0][0]["token"]
         self.engine.signal(ticket, digest(token), "start", dict(generation=1, pid=40 + ticket, born=101))

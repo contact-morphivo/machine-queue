@@ -1,4 +1,6 @@
 """Use isolated machines and controlled commands. No installed daemon is contacted."""
+from concurrent.futures import ThreadPoolExecutor
+from http.client import HTTPConnection
 from io import BytesIO, StringIO
 import json
 import os
@@ -16,9 +18,11 @@ import psutil
 from omq.client import call, request
 from omq import CONFLICT, EXIT_FAILURE, POLL_SECONDS, TIMEOUT, Fault, digest
 from omq.cli import follow
-from omq.client import supervisor
+from omq.client import _challenge, supervisor
 from omq.config import read, connect_info, private_write
+from omq import proofs
 from omq.runner import receipt_file
+from omq.waits import HOLD_LIMIT, HOLD_SECONDS
 
 PYTHON = [sys.executable, "-B"]
 LIMIT = 25
@@ -124,6 +128,52 @@ class Machine(unittest.TestCase):
         self.assertEqual(results, {"follow": 0, "wait": 17})
         self.assertEqual(outputs["follow"].buffer.getvalue().splitlines(), [b"started", b"completed"])
         self.assertTrue(all("wait=" in path for path in sent))
+
+    def held(self, info, path):
+        """Open a read the daemon holds and leave it unanswered, as a waiting client does."""
+        nonce = proofs.nonce()
+        challenge = _challenge(info["port"])
+        connection = HTTPConnection("127.0.0.1", info["port"], timeout=LIMIT)
+        self.addCleanup(connection.close)
+        connection.request("GET", path, headers={
+            "Authorization": proofs.authorization(info["verifier"], info["id"], challenge, nonce, "GET", path),
+            "X-OMQ-Machine": info["machine"], "X-OMQ-Instance": info["instance"]})
+        return connection
+
+    def test_work_moves_at_once_beside_lost_readers_and_more_waiting_clients_than_the_hold_limit(self):
+        listener, command = self.barrier()
+        self.run_cli("run", "--detach", *ALONE, "--", *command)
+        with listener.accept()[0] as connection:
+            info = connect_info(self.home, "owner")
+            queued = [int(self.run_cli("run", "--detach", *ALONE, "--", *PYTHON, "-c", "pass")) for _ in range(2)]
+            version = call(self.home, "owner", f"/v1/jobs/{queued[1]}")["version"]
+            path = f"/v1/jobs/{queued[1]}?version={version}&wait={HOLD_SECONDS}"
+            with ThreadPoolExecutor(max_workers=16) as clients:
+                waiting = list(clients.map(lambda _: self.held(info, path), range(HOLD_LIMIT + 60)))
+            for lost in waiting[::4]:
+                lost.close()
+            spent = {}
+
+            def timed(name, action):
+                started = time.monotonic()
+                result = action()
+                spent[name] = time.monotonic() - started
+                return result
+            added = timed("submit", lambda: call(self.home, "owner", "/v1/jobs", dict(
+                key="late", name="Late", argv=[*PYTHON, "-c", "pass"], cwd=os.getcwd())))["ticket"]
+            timed("read", lambda: call(self.home, "owner", "/v1/snapshot"))
+            row = call(self.home, "owner", f"/v1/jobs/{queued[0]}")
+            timed("priority", lambda: call(self.home, "owner", f"/v1/jobs/{queued[0]}/priority",
+                                           dict(revision=row["version"], previous=0, priority=5)))
+            row = call(self.home, "owner", f"/v1/jobs/{added}")
+            timed("cancel", lambda: call(self.home, "owner", f"/v1/jobs/{added}/cancel", dict(revision=row["version"])))
+            connection.sendall(b"!")
+            finished = time.time()
+        first, second = (json.loads(self.run_cli("wait", str(n), code=code)) for n, code in ((1, 17), (queued[0], 0)))
+        spent["finish"] = first["ended_at"] - finished
+        spent["next start"] = second["attempt_since"] - first["ended_at"]
+        self.assertLess(max(spent.values()), TIMEOUT, spent)
+        self.assertEqual(json.loads(self.run_cli("wait", str(queued[1])))["outcome"], "succeeded")
 
     def test_restart_after_hard_stop_recovers_running_command_and_guards_against_replay(self):
         listener, command = self.barrier()

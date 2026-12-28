@@ -18,12 +18,6 @@ from omq.store import Store
 START = int(datetime(2026, 3, 3, 9, tzinfo=timezone.utc).timestamp())
 
 
-class ManualServer(Server):
-    def service_actions(self):
-        # The scenario steps the engine. A real-time HTTP poll must never advance it.
-        pass
-
-
 def _unexpected_stop(_):
     raise AssertionError("This scenario must never stop an OS process")
 
@@ -59,7 +53,8 @@ class Host:
         config = load(self.home)
         self.engine = Engine(self.home, config, store, clock=lambda: self.clock, launch=self._launch,
                              observe=self._sample, members=lambda *_: [], stop=_unexpected_stop)
-        server = self.resources.enter_context(ManualServer((LOOPBACK, 0), Handler))
+        # The scenario steps the engine. A server alone never advances it.
+        server = self.resources.enter_context(Server((LOOPBACK, 0), Handler))
         server.api = Api(self.engine, f"{self.home.name}-{self.generation}")
         private_write(self.home / "runtime.json", dict(port=server.server_port, instance=server.api.instance,
                                                       machine=config["machine"], machines={}))

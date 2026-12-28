@@ -306,7 +306,11 @@ the worker uses the paired server's address with the queue's HTTP port. The proj
 host list and `GET /api/machines` are a fallback when no paired runtimes are
 available. The adapter reads `GET /api/snapshot` and posts to `/api/priority`,
 `/api/estimate`, `/api/mode`, `/api/reminder`, `/api/headroom`, `/api/blocks` and `/api/end-manual` on the target machine according
-to provider support. Use plain HTTP only on a trusted network. An IP allowlist
+to provider support. A provider with an `/api/peer/` relay may add two reply headers.
+`X-Queue-Peer-Addresses` lists, separated by commas, the addresses at which it verified
+the peer's pinned certificate. The panel then recognizes the peer after its address
+changed. `X-Queue-Offline-Since` on a 503 reply gives the Unix time in seconds of the
+peer's last answer, and the panel shows it. Use plain HTTP only on a trusted network. An IP allowlist
 cannot identify a person. Keep authorization for sensitive operations separate.
 
 `localToken` names an owner-only file holding a token of 32 to 256 URL-safe

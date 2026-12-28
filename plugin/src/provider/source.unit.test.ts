@@ -304,7 +304,7 @@ test('a second Windows runtime without a queue never shows the configured peer a
   assert.equal(byId.other.error, 'Brak kolejki na tej maszynie.')
   assert.ok(byId.local.snapshot, byId.local.error)
   assert.notEqual(byId.peer.name, byId.other.name)
-  assert.ok(!urls.some(url => url.includes('/api/peer/')))
+  assert.ok(!urls.some(url => url.includes('192.0.2.9')))
 })
 
 test('the only paired runtime is relayed only at the configured address, never because it is alone or shares a name', async t => {
@@ -316,11 +316,35 @@ test('the only paired runtime is relayed only at the configured address, never b
   const [alone] = await elsewhere.read(false)
   assert.equal(alone.id, 'other')
   assert.equal(alone.snapshot, null)
-  assert.ok(!urls.some(url => url.includes('/api/peer/')))
+  assert.equal(alone.error, 'Brak kolejki na tej maszynie.')
+  assert.ok(!urls.some(url => url.includes('192.0.2.9')))
   const configured = new MachineQueues(config, assert.fail, { cpu: async s => s, run: windowsPair({ address: '192.0.2.1' }, false),
     request: async url => { urls.push(String(url)); return Response.json(sample()) } })
   t.after(() => configured.close())
   const [peer] = await configured.read(false)
   assert.ok(peer.snapshot, peer.error)
   assert.ok(urls.includes(`http://127.0.0.1:${port}/api/peer/snapshot`))
+})
+
+test('a peer that moved to a new address stays visible where the service verified its certificate', async t => {
+  const { config } = project(t)
+  const posts: string[] = []
+  let addresses = '192.0.2.7, 192.0.2.9'
+  const queues = new MachineQueues(config, assert.fail, { cpu: async s => s, run: windowsPair({ address: '192.0.2.9' }, false),
+    request: async (url, options) => {
+      if (options?.method === 'POST') {
+        posts.push(String(url))
+        return new Response(null, { status: 204 })
+      }
+      return Response.json(sample(), { headers: { 'X-Queue-Peer-Addresses': addresses } })
+    } })
+  t.after(() => queues.close())
+  const [peer] = await queues.read(false)
+  assert.ok(peer.snapshot, peer.error)
+  assert.deepEqual(await queues.priority({ ...change, machine: 'other' }, signal), { ok: true })
+  // Another machine took the address over. The card shows nothing of the peer and writes nothing to it.
+  addresses = '192.0.2.99'
+  await assert.rejects(queues.priority({ ...change, machine: 'other' }, signal), /Brak kolejki/)
+  assert.deepEqual(posts, [`http://127.0.0.1:${port}/api/peer/priority`])
+  assert.equal((await queues.read(false))[0].snapshot, null)
 })

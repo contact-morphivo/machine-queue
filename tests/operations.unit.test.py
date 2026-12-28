@@ -71,6 +71,18 @@ class Operations(TestCase):
         with self.assertRaises(Fault):
             self.add("x", key2="no")
 
+    def test_a_request_over_the_queue_limit_is_refused_with_the_limit(self):
+        first = self.add(cores=8)
+        configure(self.store, self.owner, "headroom", dict(headroom=dict(cpu_percent=25, ram_gb=4), revision=1), 100)
+        with self.assertRaisesRegex(Fault, "Needs 7 CPU threads. Queue limit 6"):
+            self.add("wide", cores=7)
+        with self.assertRaisesRegex(Fault, "Needs 13 GB RAM. Queue limit 12"):
+            self.add("large", mem_gb=13)
+        self.assertEqual(self.add("fits", cores=6, mem_gb=12)["ticket"], 2)
+        self.assertEqual(self.add(cores=8), first)
+        configure(self.store, self.owner, "headroom", dict(headroom=dict(cpu_percent=100, ram_gb=0), revision=2), 100)
+        self.assertTrue(self.add("light", light=True, estimate=30)["light"])
+
     def test_estimate_retains_override_until_explicit_reset_and_freezes_both_intervals(self):
         with self.assertRaises(Fault):
             self.add(uncertainty="20s")

@@ -1,7 +1,8 @@
+from concurrent.futures import ThreadPoolExecutor
 from unittest import TestCase
 from unittest.mock import Mock, patch
 from omq import digest
-from omq import EXIT_FAILURE, Fault, GIB, LEASE_SECONDS
+from omq import EXIT_FAILURE, Fault, GIB, LEASE_SECONDS, forecast
 from omq.leases import receipt, scope
 from omq.light import LIGHT_SECONDS, MEMORY_LIMIT_GB, OVERSIZED
 from omq.operations import submit
@@ -319,3 +320,80 @@ class Tests(TestCase):
         with self.assertRaises(Fault):
             self.change("unknown", {})
         self.assertEqual(waits.generation, woken)
+
+    def free(self):
+        """Whether another client could take the store right now."""
+        def take():
+            taken = self.store.lock.acquire(timeout=1)
+            if taken:
+                self.store.lock.release()
+            return taken
+        with ThreadPoolExecutor(1) as other:
+            return other.submit(take).result()
+
+    def test_no_client_waits_for_the_store_while_processes_are_inspected(self):
+        self.change("submit", request(mem_gb=1))
+        self.start()
+        proc = Mock(pid=42)
+        seen = []
+        proc.memory_full_info.side_effect = lambda: seen.append(self.free()) or Mock(uss=GIB)
+        self.engine.members.side_effect = lambda pid, born: seen.append(self.free()) or [proc]
+        sample = self.engine.observe.return_value
+        self.engine.observe.side_effect = lambda config, owned: seen.append(self.free()) or sample
+        self.engine.step()
+        self.assertEqual(seen, [True] * 3)
+        self.assertEqual(self.engine.snapshot()["status"]["committed_ram_gb"], 1)
+
+    def test_a_command_that_starts_during_the_inspection_is_never_a_foreign_process(self):
+        self.engine.config["projects"]["local"]["types"]["bench"] = dict(access="exclusive", measurement=True)
+        self.change("submit", request(type="bench"))
+        self.engine.step()
+        task = self.engine.launch.call_args[0][0]
+        self.engine.members.side_effect = lambda pid, born: [Mock(pid=pid)] if pid else []
+        sample = self.engine.observe.return_value
+
+        def observe(config, owned):
+            if not owned:
+                self.engine.signal(1, digest(task["token"]), "start", dict(generation=1, pid=42, born=101))
+            return dict(sample, competing_pids=[] if 42 in owned else [42])
+        self.engine.observe.side_effect = observe
+        self.engine.step()
+        self.assertEqual(self.store.get(1)["state"], "running")
+        self.assertNotIn("retry_state", self.store.get(1))
+        self.assertEqual(self.engine.sample["competing_pids"], [])
+
+    def test_commands_that_keep_starting_are_inspected_a_last_time_while_none_can_start(self):
+        for name in ("first", "second"):
+            self.change("submit", request(name))
+        self.engine.step()
+        tasks = [call[0][0] for call in self.engine.launch.call_args_list]
+        self.engine.members.side_effect = lambda pid, born: [Mock(pid=pid)] if pid else []
+        sample, looks = self.engine.observe.return_value, []
+
+        def observe(config, owned):
+            looks.append((len(owned), self.free()))
+            if len(looks) <= len(tasks):
+                task = tasks[len(looks) - 1]
+                start = dict(generation=1, pid=40 + len(looks), born=101)
+                self.engine.signal(task["ticket"], digest(task["token"]), "start", start)
+            return sample
+        self.engine.observe.side_effect = observe
+        self.engine.step()
+        self.assertEqual(looks, [(0, True), (1, True), (2, False)])
+        self.assertEqual([self.store.get(n)["state"] for n in (1, 2)], ["running"] * 2)
+
+    def test_readers_that_ask_together_share_one_view_until_something_changes(self):
+        self.change("submit", request())
+        with patch("omq.engine.forecast.view", wraps=forecast.view) as compute:
+            with ThreadPoolExecutor(8) as readers:
+                views = list(readers.map(lambda _: self.engine.snapshot(), range(24)))
+            self.assertEqual(compute.call_count, 1)
+            views[0]["status"]["instance"] = "changed by one reader"
+            views[0]["forecast"]["long_exclusive"] = None
+            self.assertNotIn("instance", self.engine.snapshot()["status"])
+            self.assertIsNotNone(self.engine.snapshot()["forecast"]["long_exclusive"])
+            self.change("submit", request("second"))
+            self.assertEqual(len(self.engine.snapshot()["jobs"]["waiting"]), 2)
+            self.now.advance(1)
+            self.assertEqual(self.engine.snapshot()["status"]["sampled_at"], self.now.now)
+            self.assertEqual(compute.call_count, 3)

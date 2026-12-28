@@ -58,3 +58,13 @@ class Configuration(TestCase):
         crt.locking.side_effect = OSError("busy")
         with patch.dict("sys.modules",msvcrt=crt), self.assertRaises(Fault), guard(self.home,windows=True):
             self.fail("double writer")
+
+    def test_posix_locks_the_whole_file_without_waiting(self):
+        from unittest.mock import Mock
+        posix = Mock(LOCK_EX=2, LOCK_NB=4)
+        self.home.mkdir()
+        with patch.dict("sys.modules", fcntl=posix), guard(self.home, windows=False):
+            self.assertEqual(posix.flock.call_args[0][1], 6)
+        posix.flock.side_effect = OSError("busy")
+        with patch.dict("sys.modules", fcntl=posix), self.assertRaises(Fault), guard(self.home, windows=False):
+            self.fail("double writer")

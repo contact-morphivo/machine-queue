@@ -22,6 +22,7 @@ from .runner import command, supervise
 from .uncertainty import HELP
 
 INTERRUPTED = 130
+DOWN = "The queue service is not running on this machine. Waiting jobs start only after `omq serve` runs again."
 GETS = {"status": "snapshot", "health": "health", "history": "history", "forecast": "forecast"}
 SWITCHES = {"pause": ("paused", True), "resume": ("paused", False),
             "drain": ("draining", True), "accept": ("draining", False)}
@@ -326,6 +327,9 @@ def main(args=None):
         return _local(parser(os.environ).parse_args(args))
     except KeyboardInterrupt:
         return INTERRUPTED
+    except ConnectionRefusedError:
+        print("omq:", DOWN, file=sys.stderr)
+        return EXIT_FAILURE
     except (Fault, OSError, HTTPException, ValueError, KeyError, sqlite3.Error) as error:
         print("omq:", error, file=sys.stderr)
         return EXIT_FAILURE

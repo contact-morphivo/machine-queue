@@ -62,7 +62,8 @@ export function configure(input, base, output = installDir(), navigate = true, a
     manifest.contributes.settings = controls.filter(item => item.key !== 'humanNotifications')
   }
   mkdirSync(output, { recursive: true, mode: privateMode })
-  if (process.platform !== 'win32') chmodSync(output, privateMode)
+  // Windows ignores all but the write permission.
+  chmodSync(output, privateMode)
   // A file removed from the source must not keep running from an earlier copy.
   rmSync(join(output, 'src'), { recursive: true, force: true })
   cpSync(join(plugin, 'src'), join(output, 'src'), {

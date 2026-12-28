@@ -132,10 +132,12 @@ def _reserved(previous, roots, total):
     return free
 
 
-def _oversize(job, total):
-    if not fits(cost(job), total) and not job.get("manual_override"):
-        i = next(i for i, n in enumerate(cost(job)) if n > total[i])
-        return f"Needs {cost(job)[i]} {BUDGET_NAMES[i]}. Queue limit {total[i]}", []
+def oversize(job, total):
+    """Why `job` cannot start under the present limits, or None. A child is charged to its parent."""
+    if job["parent"] or fits(cost(job), total) or job.get("manual_override"):
+        return None
+    i = next(i for i, n in enumerate(cost(job)) if n > total[i])
+    return f"Needs {cost(job)[i]} {BUDGET_NAMES[i]}. Queue limit {total[i]}"
 
 
 def _interferes(job, previous, roots, total):
@@ -184,9 +186,6 @@ def _order(job, previous, preferred):
 
 def _reason(job, state, earlier):
     roots, total = state.roots, state.policy["budget"]
-    over = _oversize(job, total)
-    if over:
-        return over
     if roots and (job["exclusive"] or any(j["exclusive"] for j in roots)):
         return "Exclusive access", [j["ticket"] for j in roots]
     for previous in _ahead(job, earlier, state.gap, state.policy):
@@ -199,7 +198,8 @@ def _reason(job, state, earlier):
 def _candidates(live, waiting, active, policy, reasons):
     ready = []
     for job in waiting:
-        reason = _blocked(job, live, policy)
+        over = oversize(job, policy["budget"])
+        reason = _blocked(job, live, policy) or over and (over, [])
         if not reason and job["parent"]:
             reason = _nested(job, active, live)
         if reason:
@@ -233,6 +233,8 @@ def _wait(job, state, earlier):
 
 
 def _arrange(ready, active, waiting, policy, now):
+    # Work that cannot start must not claim a turn, a release gap or a planned start from the rest.
+    waiting = [j for j in waiting if not oversize(j, policy["budget"])]
     roots = [j for j in active if not j["parent"]]
     spare = limit(roots, policy)
     ready.sort(key=lambda j: (not bool(j["parent"]), not j.get("manual", False), rank(j, policy["mode"], now, spare)))
@@ -253,8 +255,7 @@ def choose(active, waiting, policy, now):
             rest = [j for j in ready if j is not job]
             return Decision(job["ticket"], reasons, [], blocks.granted(block, policy, job, active, rest, now))
         reasons[job["ticket"]] = reason
-        if reason[1] or fits(cost(job), policy["budget"]):
-            earlier.append(job)
+        earlier.append(job)
     requester = earlier and earlier[0].get("preempts")
     hold = policy.get("paused") or policy.get("human_active")
     return Decision(None, reasons, _victims(state.roots, live) if requester or hold else [], block)

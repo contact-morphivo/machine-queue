@@ -1,7 +1,7 @@
 """Conditional user operations. The transport supplies authenticated principals."""
 from . import (CONFLICT, FORBIDDEN, MAX_KEY, MAX_RAM, MAX_SETTING_MINUTES, MODES, PERCENT, TERMINAL, check,
                fields, integer, text)
-from . import blocks, uncertainty
+from . import admission, blocks, uncertainty
 from .leases import nested
 from .light import classify
 from .policy import can_end_manual, can_read, fingerprint, permit, priority, resolve
@@ -38,6 +38,9 @@ def submit(store, config, actor, body, now, recipes_only=False, related=lineage,
     else:
         check(not machine["draining"], "Queue is draining", CONFLICT)
     classify(job, store.active())
+    if not (job.get("light") or job.get("light_deferred")):
+        over = admission.oversize(job, admission.budget(config, machine, {})["budget"])
+        check(not over, over)
     store.insert(job, key, signature, payload)
     return job
 

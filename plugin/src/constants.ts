@@ -29,7 +29,7 @@ export const limits = {
   /** A challenge reply is one short JSON object. Anything larger is not the provider. */
   challengeBytes: 256, nonceBytes: 16
 }
-export const httpStatus = { changed: 204, invalid: 400, forbidden: 403, conflict: 409 }
+export const httpStatus = { changed: 204, invalid: 400, forbidden: 403, conflict: 409, unavailable: 503 }
 export const loopback = '127.0.0.1'
 export const ipv4 = 4
 export const history = { minimum: 3, keep: 9, recent: 50, classes: 64, maxGap: 2 * poll.background / second,

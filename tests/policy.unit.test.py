@@ -1,3 +1,4 @@
+from tempfile import gettempdir
 from unittest import TestCase
 from omq import Fault
 from omq.policy import (resolve, validate, priority, access, permit, can_read, context, fingerprint,
@@ -74,7 +75,7 @@ class Policy(TestCase):
         self.types["bench"] = {"access": "exclusive", "measurement": True, "attempts": 3,
                                "cores": 4, "gpu_slots": 1, "overrides": ["cores"]}
         self.project.update(require_dispatch=True, recipes={"measure": {
-            "argv": ["/bin/echo", "ok"], "type": "bench", "cwd": "/tmp"}})
+            "argv": ["/bin/echo", "ok"], "type": "bench", "cwd": gettempdir()}})
         self.config["projects"]["two"] = {"version": 7, "types": {"bench": {"cores": 2}}}
         validate(self.config)
         row, _ = self.submit(request(type="bench", project="two"))

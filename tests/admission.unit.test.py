@@ -1,7 +1,7 @@
 import random
 from unittest import TestCase
 from omq import MODES
-from omq.admission import (PROTECTED, choose, budget, cost, declared_end, fits, rank, plan, limit, priority_bonus,
+from omq.admission import (PROTECTED, choose, budget, cost, declared_end, fits, oversize, rank, plan, limit, priority_bonus,
                            release_gap, simulate)
 from support import job
 
@@ -56,6 +56,18 @@ class Scheduler(TestCase):
         self.assertLess(rank(job(1), "priority", 401, ()), rank(job(2, queued=400), "priority", 401, ()))
         self.assertEqual(choose([], requests[1:2] + requests[3:], policy("shortest"), 101).ticket, 4)
         self.assertEqual(choose([], [job(3), job(2)], policy(), 100).ticket, 2)
+
+    def test_work_over_the_limits_says_why_and_holds_nobody_back(self):
+        large = waiting(1, 60, cores=9, exclusive=True, priority=9)
+        shared = [waiting(n, 60, cores=4) for n in (2, 3, 4)]
+        turn = policy(blocks=SHORT_BLOCKS, block=dict(phase="exclusive", since=NOW))
+        chosen, decision = plan([], [large, *shared], turn, NOW)
+        self.assertEqual(chosen, [2, 3])
+        self.assertEqual(decision.reasons[1], ("Needs 9 CPU threads. Queue limit 8", []))
+        self.assertEqual(plan([running(5, 30)], [large, shared[0]], turn, NOW)[0], [2])
+        self.assertIsNone(oversize(dict(large, manual_override=True), (8, 16, 2, 1)))
+        self.assertIsNone(oversize(dict(large, parent=5), (8, 16, 2, 1)))
+        self.assertIsNone(oversize(shared[0], (8, 16, 2, 1)))
 
     def test_prior_reservation_and_top_level_exclusive_holds(self):
         busy = job(1, state="running", cores=4, gpu_slots=1)

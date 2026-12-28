@@ -2,15 +2,16 @@ from io import BytesIO
 from unittest import TestCase
 from unittest.mock import patch, Mock
 from http import HTTPStatus
+from threading import Event
 from types import SimpleNamespace
 import json
 import os
 
 import psutil
 
-from omq import LOOPBACK, REQUEST_LIMIT, Fault, digest
+from omq import LOOPBACK, REQUEST_LIMIT, TIMEOUT, Fault, digest
 from omq.config import read, private_write
-from omq.httpd import Handler, Server, serve, object_body, binding, authenticate_request
+from omq.httpd import Handler, Scheduler, Server, serve, object_body, binding, authenticate_request
 from omq.api import Api
 from omq.leases import scope
 from omq.proofs import (CHALLENGE_PATH, CHALLENGE_SECONDS, HEADER, LEASE, PARENT_HEADER, Challenges, authorization,
@@ -201,12 +202,20 @@ class HTTP(TestCase):
         private_write(self.home / "runtime.json", {"machine":"other", "port": 4567})
         with self.assertRaises(Fault):
             binding(self.home, self.engine.config)
-        self.server.api = Mock()
-        self.server.alerts = Mock()
-        with patch("omq.httpd.time.monotonic", side_effect=[100, 100.01, 101]):
-            Server.service_actions(self.server)
-            Server.service_actions(self.server)
-            self.server.api.engine.step.assert_called_once()
-            Server.service_actions(self.server)
-        self.assertEqual(self.server.api.engine.step.call_count, 2)
-        self.assertEqual(self.server.alerts.poll.call_count, 2)
+
+    def test_a_scheduler_that_fails_stops_the_service_with_its_error(self):
+        engine, alerts, stopped = Mock(), Mock(), Event()
+        engine.step.side_effect = [None, OSError("Disk full")]
+        with patch("omq.httpd.POLL_SECONDS", 0), self.assertRaisesRegex(OSError, "Disk full"):
+            with Scheduler(engine, alerts, stopped.set):
+                self.assertTrue(stopped.wait(TIMEOUT))
+        self.assertEqual(engine.step.call_count, 2)
+        engine.waits.tick.assert_called_once_with()
+        alerts.poll.assert_called_once_with()
+
+    def test_the_scheduler_ends_with_the_listener(self):
+        engine, decided = Mock(), Event()
+        engine.step.side_effect = decided.set
+        with patch("omq.httpd.POLL_SECONDS", 0), Scheduler(engine, Mock(), Mock()) as scheduler:
+            self.assertTrue(decided.wait(TIMEOUT))
+        self.assertFalse(scheduler.thread.is_alive())

@@ -47,7 +47,8 @@ A port conflict or a second writer stops startup. A client never switches hosts.
 For ongoing use run `omq serve` as a supervised process under the intended user
 account, with an absolute executable and home path, the required PATH and a
 restart policy. Keep it independent of the editor. Run `omq health` from a second
-terminal. Production installation and OS supervision are explicit operator actions.
+terminal. When nothing listens, every command says that the service is not running
+and exits with an error. Production installation and OS supervision are explicit operator actions.
 
 ## Delegate execution to a worker
 
@@ -269,7 +270,7 @@ as light with `omq run --light`, `light: true` over HTTP or MCP, or give its typ
 | `omq mode strict` | Strict priority. The highest base number wins, then the earliest ticket. Lower-priority jobs may wait indefinitely. |
 | `omq mode shortest` | Prefer shorter known estimates with a waiting-time credit. Unknown durations follow known ones. |
 | `omq mode throughput` | Greedily fill available CPU, RAM, GPU and off-screen slots, accounting for waiting time. |
-| `omq headroom --cpu 25 --ram 4` | Keep 25 percent of logical CPUs and at least 4 GiB available for the user when admitting ordinary jobs. Applies to future grants. |
+| `omq headroom --cpu 25 --ram 4` | Keep 25 percent of logical CPUs and at least 4 GiB available for the user when admitting ordinary jobs. Applies to future grants. A new job over the remaining limit is refused with that limit. A waiting job that stops fitting stays queued with the reason and holds no other job back. |
 | `omq blocks --exclusive 15 --shared 20` | Set the work block lengths in whole minutes from 1 to 1440. These are the defaults. Applies to future grants. |
 | `omq priority ID VALUE` | Change a waiting job. |
 | `omq set-estimate ID SECONDS` | Set total runtime excluding waiting. Only a manual owner or panel edit can clear the value. |

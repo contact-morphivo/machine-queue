@@ -162,6 +162,14 @@ type and recipe before admitting work. A separate supervisor keeps the job alive
 when the client or editor exits. Database transitions release capacity only after
 the process tree has exited. The legacy adapter stays available during migration.
 
+One scheduler thread makes every decision, apart from the thread that accepts
+clients. It looks at the processes of all running attempts without holding the
+store, then settles and grants in one short transaction. An attempt that started
+during the look needs a new one, so its own command never counts as a competing
+process. The last of three looks holds the store. Clients that read the queue
+together share one computed view until an event, a new sample or a new second
+replaces it.
+
 The host retains a CPU percentage and a RAM floor before admitting ordinary
 jobs. The operating system's available-memory sample already reflects some
 active reservations. Only verified unique resident pages of root process trees
@@ -256,15 +264,17 @@ flowchart TD
   again. Without a verified target, the workspace lookup selects the name in a
   read-only field. Only a separate copy gesture can touch the clipboard. Never use
   coordinates, accessibility actions, typed input or a terminal switch as a fallback.
-- `provider/source.ts` chooses the transport per machine. `http.ts` reads snapshots and
-  `control.ts` checks the ticket, host mode or previous headroom at the destination before a
-  single POST. All paths and writable fields come from the adapter. The source supplies all
-  scheduling decisions. `service.ts` owns only the optional process it launched.
+- `provider/source.ts` chooses the transport per machine. `http.ts` reads snapshots, `relay.ts`
+  says why a reply cannot be believed or used, and `control.ts` checks the ticket, host mode or
+  previous headroom at the destination before a single POST. All paths and writable fields come
+  from the adapter. The source supplies all scheduling decisions. `service.ts` owns only the
+  optional process it launched.
   Without the bridge the plugin never contacts a peer address. It reads and edits through
   its loopback service's `/api/peer/` relay, which proves a shared key to the configured peer
   over mutual TLS. Spoofed names or addresses then fail the handshake instead of feeding data.
   The relay reaches one machine, so only the paired runtime at that peer's configured address
-  shows its data. Without an Orca address that runtime must be the only one paired. A name taken
+  shows its data, or one at an address where the service reports that it verified the peer's
+  certificate. A changed address then never hides the peer. Without an Orca address that runtime must be the only one paired. A name taken
   from the operating system never identifies a machine: two Windows runtimes share it. Any other
   runtime that answered without the bridge shows "No queue on this machine". A runtime whose plugin
   list went unanswered keeps the bridge it had and reads as not responding, with its last state and

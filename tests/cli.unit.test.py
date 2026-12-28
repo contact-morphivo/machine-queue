@@ -194,6 +194,11 @@ class CommandLine(TestCase):
             self.assertEqual(main(["history"]), 130)
             send.side_effect = OSError("down")
             self.assertEqual(main(["status"]), EXIT_FAILURE)
+            self.assertIn("omq: down", self.err.getvalue())
+            send.side_effect = ConnectionRefusedError(10061, "No connection could be made")
+            self.assertEqual(main(["status"]), EXIT_FAILURE)
+            self.assertIn("queue service is not running", self.err.getvalue())
+            self.assertNotIn("10061", self.err.getvalue())
             self.assertEqual(main(["--home",path,"init"]), EXIT_FAILURE)
         with patch("omq.cli.sys.stdin") as stdin, patch("omq.cli.supervise") as supervise, \
                 patch("omq.cli.command",return_value=25):
